@@ -199,16 +199,28 @@ class Store:
             rows,
         )
 
-    def free_slots(self, start: datetime, end: datetime, tenant_id: str | None = None) -> list[Slot]:
-        sql = "SELECT * FROM current_free WHERE start_utc >= ? AND start_utc < ?"
+    def free_slots(self, start: datetime, end: datetime, tenant_id: str | None = None,
+                   fresh_since: datetime | None = None) -> list[Slot]:
+        """Free slots seen in the last scan. With fresh_since, only club days scanned since then."""
+        sql = ("SELECT f.* FROM current_free f JOIN scanned_dates d "
+               "ON d.tenant_id = f.tenant_id AND d.play_date = f.play_date "
+               "WHERE f.start_utc >= ? AND f.start_utc < ?")
         args: list = [iso(start), iso(end)]
         if tenant_id:
-            sql += " AND tenant_id = ?"
+            sql += " AND f.tenant_id = ?"
             args.append(tenant_id)
+        if fresh_since:
+            sql += " AND d.last_scan >= ?"
+            args.append(iso(fresh_since))
         return [
             Slot(r["tenant_id"], r["resource_id"], from_iso(r["start_utc"]), r["duration"], r["price"] or "")
-            for r in self.db.execute(sql + " ORDER BY start_utc", args)
+            for r in self.db.execute(sql + " ORDER BY f.start_utc", args)
         ]
+
+    def club_last_scans(self) -> dict[str, datetime]:
+        """Latest successful scan per club."""
+        return {r["tenant_id"]: from_iso(r["m"]) for r in self.db.execute(
+            "SELECT tenant_id, MAX(last_scan) AS m FROM scanned_dates GROUP BY tenant_id")}
 
     def last_scan(self) -> datetime | None:
         row = self.db.execute("SELECT MAX(last_scan) AS m FROM scanned_dates").fetchone()

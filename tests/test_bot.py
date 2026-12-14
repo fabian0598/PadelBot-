@@ -25,7 +25,7 @@ def test_fourth_vote_posts_offer_with_link(pot, settings, store, monkeypatch):
     monkeypatch.setattr(botmod, "now_utc", lambda: NOW)
     b = make_bot(pot, settings)
     pot.scan(NOW, 1)
-    store.save_poll("p1", 1, "weekly", pot.options(NOW, NOW.replace(day=16))[:1], NOW)
+    store.save_poll("p1", 1, "weekly", pot.options(NOW, NOW.replace(day=16), now=NOW)[:1], NOW)
     sent = MagicMock(message_id=42)
     context = SimpleNamespace(bot=SimpleNamespace(send_message=AsyncMock(return_value=sent)))
     for uid in (1, 2, 3, 4):

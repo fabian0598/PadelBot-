@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import httpx
 
@@ -81,9 +81,26 @@ class PadelPot:
                 opened.extend(new)
         return opened
 
-    def options(self, start: datetime, end: datetime, only_windows: bool = True) -> list[SlotOption]:
-        clubs = {c.tenant_id: c for c in self.store.clubs()}
-        return build_options(self.store.free_slots(start, end), clubs, self.settings, only_windows)
+    def fresh_since(self, now: datetime) -> datetime:
+        """Data older than this is not trusted: two missed far scans plus some slack."""
+        return now - timedelta(minutes=2 * self.settings.far_interval_min + 15)
+
+    def options(self, start: datetime, end: datetime, only_windows: bool = True,
+                now: datetime | None = None) -> list[SlotOption]:
+        """Free courts the group would play on, from recent scans only."""
+        now = now or datetime.now(timezone.utc)
+        clubs = {c.tenant_id: c for c in self.active_clubs(now)}
+        month = now.astimezone(self.settings.tz).month
+        courts = {tid: allowed_courts(c, self.settings, month) for tid, c in clubs.items()}
+        slots = [sl for sl in self.store.free_slots(start, end, fresh_since=self.fresh_since(now))
+                 if sl.resource_id in courts.get(sl.tenant_id, ())]
+        return build_options(slots, clubs, self.settings, only_windows)
+
+    def stale_clubs(self, now: datetime) -> list[Club]:
+        """Watched clubs with no recent successful scan (Playtomic errors or blocks)."""
+        last = self.store.club_last_scans()
+        limit = self.fresh_since(now)
+        return [c for c in self.active_clubs(now) if c.tenant_id not in last or last[c.tenant_id] < limit]
 
     def hot_candidates(self, opened: list[Slot], now: datetime) -> list[SlotOption]:
         s = self.settings
@@ -91,7 +108,7 @@ class PadelPot:
         hi = now + timedelta(hours=s.hot_within_hours)
         opened_keys = {(o.tenant_id, o.start, o.duration) for o in opened}
         result = []
-        for o in self.options(lo, hi):
+        for o in self.options(lo, hi, now=now):
             if (o.tenant_id, o.start, o.duration) in opened_keys and not self.store.was_alerted(
                     o.tenant_id, o.start, o.duration):
                 result.append(o)

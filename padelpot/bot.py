@@ -90,6 +90,12 @@ class PadelBot:
         async with self.scan_lock:
             return await asyncio.to_thread(fn, *args)
 
+    def _stale_note(self, now: datetime) -> str:
+        stale = self.pot.stale_clubs(now)
+        if not stale:
+            return ""
+        return "\n⚠️ No fresh data from " + ", ".join(c.name for c in stale) + ", so they are left out."
+
     def _parse_day(self, word: str):
         today = now_utc().astimezone(self.s.tz).date()
         word = word.lower()
@@ -127,9 +133,10 @@ class PadelBot:
             end = datetime(day.year, day.month, day.day, tzinfo=self.s.tz) + timedelta(days=1)
         else:
             start, end = now, now + timedelta(days=3)
-        options = await self._run(self.pot.options, start, end, only_windows)
+        options = await self._run(self.pot.options, start, end, only_windows, now)
+        stale = self._stale_note(now)
         if not options:
-            await update.effective_message.reply_text("No free courts found for that time. 😕")
+            await update.effective_message.reply_text("No free courts found for that time. 😕" + stale)
             return
         lines = []
         for o in options[:20]:
@@ -141,6 +148,8 @@ class PadelBot:
         last = self.store.last_scan()
         if last:
             lines.append(f"\n<i>Checked {last.astimezone(self.s.tz):%H:%M}</i>")
+        if stale:
+            lines.append(html.escape(stale.strip()))
         await update.effective_message.reply_text("\n".join(lines), parse_mode=ParseMode.HTML,
                                                    disable_web_page_preview=True)
 
@@ -204,8 +213,10 @@ class PadelBot:
         today = now.astimezone(self.s.tz).date()
         days = self.s.summary_days_ahead
         end = datetime(today.year, today.month, today.day, tzinfo=self.s.tz) + timedelta(days=days)
-        options = await self._run(self.pot.options, now + timedelta(hours=self.s.hot_min_hours_ahead), end)
-        await context.bot.send_message(chat_id, weekly_summary_text(options, self.s, today, days))
+        options = await self._run(self.pot.options, now + timedelta(hours=self.s.hot_min_hours_ahead), end,
+                                  True, now)
+        await context.bot.send_message(chat_id, weekly_summary_text(options, self.s, today, days)
+                                       + self._stale_note(now))
         picks = pick_poll_options(options, self.s)
         if len(picks) < 2:
             return
