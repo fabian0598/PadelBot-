@@ -308,6 +308,13 @@ class Store:
     def offers_for_option(self, poll_id: str, idx: int) -> list[sqlite3.Row]:
         return list(self.db.execute("SELECT * FROM offers WHERE poll_id=? AND idx=? ORDER BY id", (poll_id, idx)))
 
+    def pending_offers_for_slot(self, tenant_id: str, start: datetime, duration: int,
+                                exclude_id: int | None = None) -> int:
+        """Offers for this club, start and duration that are waiting for someone to book (any poll)."""
+        return self.db.execute(
+            "SELECT COUNT(*) AS n FROM offers WHERE status='pending' AND tenant_id=? AND start_utc=? AND duration=?"
+            " AND id IS NOT ?", (tenant_id, iso(start), duration, exclude_id)).fetchone()["n"]
+
     def offer(self, offer_id: int) -> sqlite3.Row | None:
         return self.db.execute("SELECT * FROM offers WHERE id=?", (offer_id,)).fetchone()
 

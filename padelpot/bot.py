@@ -270,6 +270,9 @@ class PadelBot:
     async def make_offer(self, context, offer: NewOffer, now: datetime):
         offer_id = self.store.create_offer(offer.poll_id, offer.idx, offer.option, offer.players, offer.booker_id, now)
         free = await self._run(self.pot.recheck, offer.option, now)
+        # Courts another group is already about to book are still free on Playtomic: don't count them.
+        free -= self.store.pending_offers_for_slot(offer.option.tenant_id, offer.option.start,
+                                                   offer.option.duration, exclude_id=offer_id)
         if free <= 0:
             self.store.update_offer(offer_id, status="gone")
             await context.bot.send_message(
