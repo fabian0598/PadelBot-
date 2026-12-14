@@ -133,12 +133,23 @@ class Store:
         self._lock = threading.RLock()
 
     def _migrate_feature_columns(self) -> None:
+        added = set()
         with self.db:
             for table, cols in FEATURE_COLUMNS.items():
                 have = {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
                 for name, decl in cols:
                     if name not in have:
                         self.db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+                        added.add(f"{table}.{name}")
+            # Offers from before the deadline and payment features: start them fresh instead of nudging,
+            # handing over and asking for money right after the upgrade.
+            now = iso(datetime.now(timezone.utc))
+            if "offers.assigned_at" in added:
+                self.db.execute("UPDATE offers SET assigned_at=? WHERE status='pending'", (now,))
+            if "offers.tried" in added:
+                self.db.execute("UPDATE offers SET tried='[' || booker_id || ']' WHERE booker_id IS NOT NULL")
+            if "offers.pay_asked_at" in added:
+                self.db.execute("UPDATE offers SET pay_asked_at=?, pay_closed=1 WHERE start_utc < ?", (now, now))
 
     # ---- clubs -------------------------------------------------------------
     def upsert_club(self, club: Club, now: datetime) -> None:
@@ -395,6 +406,15 @@ class Store:
         cols = ", ".join(f"{k}=?" for k in fields)
         with self.db:
             self.db.execute(f"UPDATE offers SET {cols} WHERE id=?", [*fields.values(), offer_id])
+
+    def update_pending_offer(self, offer_id: int, **fields) -> bool:
+        """Like update_offer, but only while the offer is still pending. False if it changed meanwhile
+        (someone tapped ✅ or ❌ while a background job was working on it)."""
+        cols = ", ".join(f"{k}=?" for k in fields)
+        with self.db:
+            cur = self.db.execute(f"UPDATE offers SET {cols} WHERE id=? AND status='pending'",
+                                  [*fields.values(), offer_id])
+        return cur.rowcount > 0
 
     def booked_offers_after(self, now: datetime) -> list[sqlite3.Row]:
         return list(self.db.execute(

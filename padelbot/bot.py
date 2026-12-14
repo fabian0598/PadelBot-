@@ -277,17 +277,21 @@ class PadelBot(FeaturesMixin):
             days = self.pot.days_to_scan(now)
             opened = await self._scan(self.pot.scan, now, days)
             log.info("Scanned %d days, %d slots opened", days, len(opened))
-            released = await self._scan(self.pot.probe_releases, now)
         except Exception as exc:  # keep the job alive
             log.exception("Scan failed")
             self.pot.health.record_cycle(now, 0, 1, 0, f"{type(exc).__name__}: {exc}"[:200])
             await self.check_health(context.bot, now)
             return
         await self.check_health(context.bot, now)
-        if released:
-            await self.post_released(context.bot, released, now)
+        # Slots that opened are stored as seen now, so their alerts must go out even if a later step fails.
         if opened and self.s.hot_alerts_enabled and self.s.chat_id and not self.s.paused:
             await self.send_hot_alerts(context, opened, now)
+        try:  # beta, and allowed to fail on its own
+            released = await self._scan(self.pot.probe_releases, now)
+            if released:
+                await self.post_released(context.bot, released, now)
+        except Exception:
+            log.exception("Release probe failed")
         await self.close_finished_polls(context, now)
 
     async def close_finished_polls(self, context, now: datetime):
@@ -344,9 +348,14 @@ class PadelBot(FeaturesMixin):
                 f"but the court is already gone. Try /slots.")
             return
         text = self.offer_text(offer_id)
-        msg = await context.bot.send_message(self.s.chat_id, text, parse_mode=ParseMode.HTML,
-                                             reply_markup=self.offer_buttons(offer_id),
-                                             disable_web_page_preview=True)
+        try:
+            msg = await context.bot.send_message(self.s.chat_id, text, parse_mode=ParseMode.HTML,
+                                                 reply_markup=self.offer_buttons(offer_id),
+                                                 disable_web_page_preview=True)
+        except Exception:
+            # Nobody saw it, so it must not hold a court or get nudges. The next vote can try again.
+            self.store.update_offer(offer_id, status="failed")
+            raise
         self.store.update_offer(offer_id, message_id=msg.message_id)
 
     def offer_text(self, offer_id: int) -> str:
@@ -365,7 +374,7 @@ class PadelBot(FeaturesMixin):
         if o["status"] == "gone":
             return f"❌ <s>{when}</s> was gone before booking. Try /slots."
         if o["status"] == "expired":
-            return f"⌛ <s>{when}</s>: nobody confirmed the booking in time. If you did book, tell the group."
+            return f"⌛ <s>{when}</s>: nobody confirmed the booking in time. If you did book it, tap ✅ below."
         if o["open_to_all"]:
             ask = (f"Anyone of you, please book: <a href=\"{html.escape(link)}\">open in Playtomic</a>, "
                    f"then tap ✅.")
@@ -379,6 +388,8 @@ class PadelBot(FeaturesMixin):
         drop = InlineKeyboardButton("🙋 Can't make it", callback_data=f"drop:{offer_id}")
         if o["status"] == "booked":
             return InlineKeyboardMarkup([[drop]])
+        if o["status"] == "expired":
+            return InlineKeyboardMarkup([[InlineKeyboardButton("✅ I booked it", callback_data=f"booked:{offer_id}")]])
         if o["status"] != "pending":
             return None
         return InlineKeyboardMarkup([[
@@ -391,7 +402,9 @@ class PadelBot(FeaturesMixin):
         query = update.callback_query
         action, _, raw_id = (query.data or "").partition(":")
         offer = self.store.offer(int(raw_id)) if raw_id.isdigit() else None
-        if offer is None or offer["status"] != "pending":
+        # An expired offer can still be confirmed: someone may have booked after the deadline.
+        late_booking = offer is not None and offer["status"] == "expired" and action == "booked"
+        if offer is None or (offer["status"] != "pending" and not late_booking):
             await query.answer("Already handled.")
             return
         players = json.loads(offer["players"])

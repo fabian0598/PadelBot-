@@ -6,7 +6,6 @@ import logging
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
-import httpx
 
 from .config import Settings
 from .models import Club, Slot, SlotOption
@@ -69,7 +68,7 @@ class PadelService:
             if tenant_id not in clubs:
                 try:
                     clubs[tenant_id] = self.client.get_club(tenant_id)
-                except httpx.HTTPError as exc:
+                except Exception as exc:  # one club must not stop the refresh
                     log.warning("Could not load club %s: %s", tenant_id, exc)
         wanted = [c for c in clubs.values() if club_is_wanted(c, s) and c.courts]
         for club in wanted:
@@ -107,7 +106,7 @@ class PadelService:
                 day = today + timedelta(days=i)
                 try:
                     slots = self.client.availability(club.tenant_id, day)
-                except httpx.HTTPError as exc:
+                except Exception as exc:  # HTTP errors, but also a page that isn't JSON or a changed format
                     log.warning("Availability failed for %s on %s: %s", club.name, day, exc)
                     failed += 1
                     error = f"{type(exc).__name__}: {exc}"[:200]
@@ -170,7 +169,7 @@ class PadelService:
         day = option.start.astimezone(self.settings.tz).date()
         try:
             slots = [sl for sl in self.client.availability(option.tenant_id, day) if sl.resource_id in courts]
-        except httpx.HTTPError as exc:
+        except Exception as exc:  # HTTP error or an answer that is not JSON
             log.warning("Recheck failed: %s", exc)
             return option.courts_free  # cannot tell; let the booker check
         self.store.record_scan(option.tenant_id, day, slots, now, heat=False)
@@ -192,11 +191,14 @@ class PadelService:
                 idx += 1
                 continue
             voters = self.store.voters(poll_id, idx)
-            existing = self.store.offers_for_option(poll_id, idx)
+            # An offer whose message never reached the group ("failed") doesn't count at all.
+            existing = [o for o in self.store.offers_for_option(poll_id, idx) if o["status"] != "failed"]
             # Players who dropped out of an offer are not matched again for the same slot.
             used = {uid for o in existing for uid in _players(o) + _players(o, "dropped")}
             free_voters = [v for v in voters if v not in used]
-            courts_left = max(option.courts_free - sum(1 for o in existing if o["status"] != "gone"), 0)
+            # Gone and expired offers don't hold a court.
+            courts_left = max(option.courts_free - sum(1 for o in existing if o["status"] not in ("gone", "expired")),
+                              0)
             while len(free_voters) >= n and courts_left > 0:
                 group, free_voters = free_voters[:n], free_voters[n:]
                 offers.append(NewOffer(poll_id, idx, option, group, choose_booker(group, self.store.players())))
@@ -211,7 +213,7 @@ class PadelService:
         """Voters for the offer's slot who are not playing in any offer for it and did not drop out."""
         if offer["poll_id"] is None:
             return []
-        busy = {uid for o in self.store.offers_for_option(offer["poll_id"], offer["idx"])
+        busy = {uid for o in self.store.offers_for_option(offer["poll_id"], offer["idx"]) if o["status"] != "failed"
                 for uid in _players(o) + _players(o, "dropped")}
         return [v for v in self.store.voters(offer["poll_id"], offer["idx"]) if v not in busy]
 
@@ -220,30 +222,37 @@ class PadelService:
         """Look one day past each club's booking horizon. Returns (club, day, free slots) for days just released.
 
         Once a day per club, the horizon itself is found by probing days ahead (stops after two
-        empty days in a row). Costs one extra request per club per scan, plus that daily probe.
+        empty days in a row). At most one club gets that daily probe per run, so it never holds up a
+        scan for long. Otherwise it costs one extra request per club per scan.
         """
         s = self.settings
         if not s.releases_enabled:
             return []
         today = now.astimezone(s.tz).date()
+        month = now.astimezone(s.tz).month
         released = []
+        full_probe_done = False
         for club in self.active_clubs(now):
+            courts = allowed_courts(club, s, month)
             h = self.store.horizon(club.tenant_id)
             try:
                 if h is None or h["full_probe_at"] is None or \
                         now - from_iso(h["full_probe_at"]) >= timedelta(hours=24):
-                    self.store.set_horizon(club.tenant_id, self._find_horizon(club, today), now, full_probe=True)
+                    if full_probe_done:
+                        continue  # next run
+                    full_probe_done = True
+                    self.store.set_horizon(club.tenant_id, self._find_horizon(club, today, courts), now,
+                                           full_probe=True)
                     continue
                 if h["horizon_date"] is None:
                     continue  # bookable beyond max_days_ahead or nothing at all: cannot track
                 day = date.fromisoformat(h["horizon_date"]) + timedelta(days=1)
                 if (day - today).days > s.releases_max_days_ahead:
                     continue
-                slots = self.client.availability(club.tenant_id, day)
-            except httpx.HTTPError as exc:
+                slots = [sl for sl in self.client.availability(club.tenant_id, day) if sl.resource_id in courts]
+            except Exception as exc:  # a broken probe must never cost the scan its alerts
                 log.warning("Release probe failed for %s: %s", club.name, exc)
                 continue
-            slots = [sl for sl in slots if sl.resource_id in allowed_courts(club, s, now.astimezone(s.tz).month)]
             if slots:
                 prev = from_iso(h["checked_at"])
                 # Only a short gap between two probes gives a useful release time.
@@ -255,12 +264,13 @@ class PadelService:
                 self.store.set_horizon(club.tenant_id, day - timedelta(days=1), now)
         return released
 
-    def _find_horizon(self, club: Club, today: date) -> date | None:
+    def _find_horizon(self, club: Club, today: date, courts: set[str]) -> date | None:
+        """Last day with a free slot on a court the group plays on (the same courts the release check uses)."""
         last = None
         empty_run = 0
         for i in range(1, self.settings.releases_max_days_ahead + 1):
             day = today + timedelta(days=i)
-            if self.client.availability(club.tenant_id, day):
+            if any(sl.resource_id in courts for sl in self.client.availability(club.tenant_id, day)):
                 last, empty_run = day, 0
             else:
                 empty_run += 1
