@@ -68,7 +68,8 @@ class PadelBot:
         self.s = settings
         self.pot = pot
         self.store = pot.store
-        self.lock = asyncio.Lock()
+        # Only scans take this lock (so two scans never overlap). Reads and rechecks don't wait for it.
+        self.scan_lock = asyncio.Lock()
 
     # ---- helpers -----------------------------------------------------------
     def _allowed(self, update: Update) -> bool:
@@ -83,7 +84,10 @@ class PadelBot:
         return next((c for c in self.store.clubs() if q in c.name.lower()), None)
 
     async def _run(self, fn, *args):
-        async with self.lock:
+        return await asyncio.to_thread(fn, *args)
+
+    async def _scan(self, fn, *args):
+        async with self.scan_lock:
             return await asyncio.to_thread(fn, *args)
 
     def _parse_day(self, word: str):
@@ -215,7 +219,10 @@ class PadelBot:
         self.store.save_poll(msg.poll.id, msg.message_id, "weekly", picks, now)
 
     async def job_weekly(self, context: ContextTypes.DEFAULT_TYPE):
-        await self._run(self.pot.scan, now_utc(), self.s.far_days)
+        try:
+            await self._scan(self.pot.scan, now_utc(), self.s.far_days)
+        except Exception:
+            log.exception("Weekly scan failed, posting from the last data")
         await self.post_week(context)
 
     # ---- scanning and hot alerts ------------------------------------------
@@ -223,10 +230,10 @@ class PadelBot:
         now = now_utc()
         try:
             if not self.store.clubs() or now.astimezone(self.s.tz).hour == 4 and now.minute < self.s.near_interval_min:
-                clubs = await self._run(self.pot.refresh_clubs, now)
+                clubs = await self._scan(self.pot.refresh_clubs, now)
                 log.info("Loaded %d clubs", len(clubs))
             days = self.pot.days_to_scan(now)
-            opened = await self._run(self.pot.scan, now, days)
+            opened = await self._scan(self.pot.scan, now, days)
             log.info("Scanned %d days, %d slots opened", days, len(opened))
         except Exception:  # keep the job alive
             log.exception("Scan failed")

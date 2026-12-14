@@ -15,6 +15,7 @@ user agent, no proxies or tricks.
 from __future__ import annotations
 
 import logging
+import threading
 import time as _time
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -85,13 +86,18 @@ class PlaytomicClient:
         self.request_delay_s = request_delay_s
         self.http = http or httpx.Client(base_url=BASE_URL, timeout=20, headers={"User-Agent": USER_AGENT})
         self._last_request = 0.0
+        # Scans and rechecks run in worker threads: keep requests one at a time and spaced out.
+        self._lock = threading.Lock()
 
     def _get(self, path: str, params: dict | None = None):
-        wait = self.request_delay_s - (_time.monotonic() - self._last_request)
-        if wait > 0:
-            _time.sleep(wait)
-        self._last_request = _time.monotonic()
-        resp = self.http.get(path, params=params)
+        with self._lock:
+            wait = self.request_delay_s - (_time.monotonic() - self._last_request)
+            if wait > 0:
+                _time.sleep(wait)
+            try:
+                resp = self.http.get(path, params=params)
+            finally:
+                self._last_request = _time.monotonic()
         resp.raise_for_status()
         return resp.json()
 
