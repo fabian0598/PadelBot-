@@ -74,14 +74,32 @@ class PadelBot:
     # ---- helpers -----------------------------------------------------------
     def _allowed(self, update: Update) -> bool:
         chat = update.effective_chat
-        return self.s.chat_id is None or (chat is not None and chat.id == self.s.chat_id)
+        # Without TELEGRAM_CHAT_ID the bot only answers /chatid, so strangers can't use it.
+        return self.s.chat_id is not None and chat is not None and chat.id == self.s.chat_id
 
     def _club(self, tenant_id: str) -> Club | None:
         return next((c for c in self.store.clubs() if c.tenant_id == tenant_id), None)
 
     def _find_club(self, query: str) -> Club | None:
-        q = query.lower()
-        return next((c for c in self.store.clubs() if q in c.name.lower()), None)
+        """Exact name first, then the start of a name, then any part of it."""
+        q = query.lower().strip()
+        clubs = self.store.clubs()
+        for test in (lambda n: n == q, lambda n: n.startswith(q), lambda n: q in n):
+            match = next((c for c in clubs if test(c.name.lower())), None)
+            if match:
+                return match
+        return None
+
+    async def _club_arg(self, update: Update, context) -> tuple[bool, Club | None]:
+        """(ok, club) for commands that take an optional club name. Replies when nothing matches."""
+        if not context.args:
+            return True, None
+        query = " ".join(context.args)
+        club = self._find_club(query)
+        if club is None:
+            await update.effective_message.reply_text(f"No club matches “{query}”. See /clubs.")
+            return False, None
+        return True, club
 
     async def _run(self, fn, *args):
         return await asyncio.to_thread(fn, *args)
@@ -160,7 +178,9 @@ class PadelBot:
     async def cmd_heatmap(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not self._allowed(update):
             return
-        club = self._find_club(" ".join(context.args)) if context.args else None
+        ok, club = await self._club_arg(update, context)
+        if not ok:
+            return
         matrix, samples = await self._run(availability_matrix, self.store, club.tenant_id if club else None,
                                           ["0-1d", "1-3d"])
         title = f"Free indoor courts, checked up to 3 days ahead – {club.name if club else 'all clubs'}"
@@ -174,7 +194,9 @@ class PadelBot:
     async def cmd_openings(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not self._allowed(update):
             return
-        club = self._find_club(" ".join(context.args)) if context.args else None
+        ok, club = await self._club_arg(update, context)
+        if not ok:
+            return
         grid, lead, seen, total = await self._run(openings_data, self.store, self.s.tz,
                                                   club.tenant_id if club else None)
         caption = openings_caption(lead, seen, total)
@@ -251,6 +273,19 @@ class PadelBot:
             return
         if opened and self.s.hot_alerts_enabled and self.s.chat_id:
             await self.send_hot_alerts(context, opened, now)
+        await self.close_finished_polls(context, now)
+
+    async def close_finished_polls(self, context, now: datetime):
+        """Stop polls whose last slot has started, so late votes don't create offers."""
+        for p in self.store.open_polls():
+            if from_iso(p["last_start"]) > now:
+                continue
+            self.store.close_poll(p["poll_id"])
+            if self.s.chat_id and p["message_id"]:
+                try:
+                    await context.bot.stop_poll(self.s.chat_id, p["message_id"])
+                except Exception as exc:  # already closed or deleted: nothing to do
+                    log.info("Could not stop poll %s: %s", p["poll_id"], exc)
 
     async def send_hot_alerts(self, context, opened, now: datetime):
         if in_quiet_hours(now.astimezone(self.s.tz), self.s):
@@ -270,12 +305,13 @@ class PadelBot:
     # ---- votes and offers --------------------------------------------------
     async def on_poll_answer(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         answer = update.poll_answer
-        if answer.user is None or self.store.poll(answer.poll_id) is None:
+        poll = self.store.poll(answer.poll_id) if answer.user is not None else None
+        if poll is None or poll["closed"] or self.s.chat_id is None:
             return
         now = now_utc()
         self.store.upsert_player(answer.user.id, answer.user.full_name)
         self.store.set_votes(answer.poll_id, answer.user.id, list(answer.option_ids), now)
-        for offer in self.pot.new_offers(answer.poll_id):
+        for offer in self.pot.new_offers(answer.poll_id, now):
             await self.make_offer(context, offer, now)
 
     async def make_offer(self, context, offer: NewOffer, now: datetime):
@@ -372,6 +408,21 @@ class PadelBot:
         await context.bot.send_message(self.s.chat_id, f"⏰ Padel today: {html.escape(format_option(option, self.s))}"
                                        f"\n{names}", parse_mode=ParseMode.HTML)
 
+    # ---- errors ------------------------------------------------------------
+    async def on_error(self, update: object, context: ContextTypes.DEFAULT_TYPE):
+        """Log handler errors without the update (it holds names and ids) and tell the user."""
+        log.error("Error while handling an update", exc_info=context.error)
+        if isinstance(update, Update) and update.callback_query is not None:
+            try:
+                await update.callback_query.answer("Something went wrong, please try again.", show_alert=True)
+            except Exception:
+                pass
+        elif isinstance(update, Update) and update.effective_message is not None and self._allowed(update):
+            try:
+                await update.effective_message.reply_text("Something went wrong, please try again.")
+            except Exception:
+                pass
+
     # ---- wiring ------------------------------------------------------------
     def build(self) -> Application:
         app = Application.builder().token(self.s.bot_token).build()
@@ -385,6 +436,7 @@ class PadelBot:
         app.add_handler(CommandHandler("stats", self.cmd_stats))
         app.add_handler(PollAnswerHandler(self.on_poll_answer))
         app.add_handler(CallbackQueryHandler(self.on_button))
+        app.add_error_handler(self.on_error)
 
         jq = app.job_queue
         jq.run_repeating(self.job_scan, interval=timedelta(minutes=self.s.near_interval_min), first=5)
@@ -401,7 +453,7 @@ def run(settings: Settings, pot: PadelPot) -> None:
     if not settings.bot_token:
         raise SystemExit("TELEGRAM_BOT_TOKEN is not set. Copy .env.example to .env and fill it in.")
     if settings.chat_id is None:
-        log.warning("TELEGRAM_CHAT_ID is not set: the bot answers everywhere and posts no weekly summary. "
+        log.warning("TELEGRAM_CHAT_ID is not set: setup mode. The bot only answers /chatid and collects data. "
                     "Add the bot to your group, send /chatid and put the id in .env.")
     app = PadelBot(settings, pot).build()
     app.run_polling(allowed_updates=Update.ALL_TYPES)

@@ -291,6 +291,16 @@ class Store:
     def poll(self, poll_id: str) -> sqlite3.Row | None:
         return self.db.execute("SELECT * FROM polls WHERE poll_id=?", (poll_id,)).fetchone()
 
+    def open_polls(self) -> list[sqlite3.Row]:
+        """Open polls with the start of their last option."""
+        return list(self.db.execute(
+            "SELECT p.*, MAX(o.start_utc) AS last_start FROM polls p JOIN poll_options o ON o.poll_id = p.poll_id "
+            "WHERE p.closed = 0 GROUP BY p.poll_id"))
+
+    def close_poll(self, poll_id: str) -> None:
+        with self.db:
+            self.db.execute("UPDATE polls SET closed=1 WHERE poll_id=?", (poll_id,))
+
     def poll_option(self, poll_id: str, idx: int) -> SlotOption | None:
         r = self.db.execute("SELECT * FROM poll_options WHERE poll_id=? AND idx=?", (poll_id, idx)).fetchone()
         if not r:

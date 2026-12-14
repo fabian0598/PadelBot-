@@ -47,7 +47,7 @@ class PadelPot:
         for club in wanted:
             self.store.upsert_club(club, now)
         if wanted:  # never wipe the list because of one empty answer
-            gone = self.store.delete_clubs_except({c.tenant_id for c in wanted})
+            gone = self.store.delete_clubs_except({c.tenant_id for c in wanted} | set(s.include_tenant_ids))
             if gone:
                 log.info("No longer watching %d clubs", len(gone))
         return wanted
@@ -140,8 +140,10 @@ class PadelPot:
         return len({sl.resource_id for sl in slots if sl.start == option.start and sl.duration == option.duration})
 
     # ---- matching ----------------------------------------------------------
-    def new_offers(self, poll_id: str) -> list[NewOffer]:
-        """Groups of `players_needed` voters that do not have an offer yet, one per free court."""
+    def new_offers(self, poll_id: str, now: datetime | None = None) -> list[NewOffer]:
+        """Groups of `players_needed` voters that do not have an offer yet, one per free court.
+
+        With `now`, options that have already started are skipped."""
         n = self.settings.players_needed
         offers: list[NewOffer] = []
         idx = 0
@@ -149,6 +151,9 @@ class PadelPot:
             option = self.store.poll_option(poll_id, idx)
             if option is None:
                 break
+            if now is not None and option.start <= now:
+                idx += 1
+                continue
             voters = self.store.voters(poll_id, idx)
             existing = self.store.offers_for_option(poll_id, idx)
             used = {uid for o in existing for uid in _players(o)}
