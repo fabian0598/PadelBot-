@@ -192,7 +192,7 @@ class PadelBot:
         if not clubs:
             await update.effective_message.reply_text("No clubs loaded yet. The first scan runs shortly.")
             return
-        lines = [f"• <a href=\"{c.booking_url}\">{html.escape(c.name)}</a> – {c.indoor_doubles} indoor doubles"
+        lines = [f"• <a href=\"{html.escape(c.booking_url)}\">{html.escape(c.name)}</a> – {c.indoor_doubles} indoor doubles"
                  for c in sorted(clubs, key=lambda c: -c.indoor_doubles)]
         await update.effective_message.reply_text("\n".join(lines), parse_mode=ParseMode.HTML,
                                                    disable_web_page_preview=True)
@@ -311,7 +311,7 @@ class PadelBot:
         if o["status"] == "gone":
             return f"❌ <s>{when}</s> was gone before booking. Try /slots."
         return (f"🎾 <b>We have {len(players)}!</b> {when}\nPlayers: {names}\n\n"
-                f"{booker}, please book now: <a href=\"{link}\">open in Playtomic</a> "
+                f"{booker}, please book now: <a href=\"{html.escape(link)}\">open in Playtomic</a> "
                 f"(split the payment in the app), then tap ✅.")
 
     def offer_buttons(self, offer_id: int) -> InlineKeyboardMarkup:

@@ -46,6 +46,10 @@ class PadelPot:
         wanted = [c for c in clubs.values() if club_is_wanted(c, s) and c.courts]
         for club in wanted:
             self.store.upsert_club(club, now)
+        if wanted:  # never wipe the list because of one empty answer
+            gone = self.store.delete_clubs_except({c.tenant_id for c in wanted})
+            if gone:
+                log.info("No longer watching %d clubs", len(gone))
         return wanted
 
     def active_clubs(self, now: datetime) -> list[Club]:
@@ -132,7 +136,7 @@ class PadelPot:
         except httpx.HTTPError as exc:
             log.warning("Recheck failed: %s", exc)
             return option.courts_free  # cannot tell; let the booker check
-        self.store.record_scan(option.tenant_id, day, slots, now)
+        self.store.record_scan(option.tenant_id, day, slots, now, heat=False)
         return len({sl.resource_id for sl in slots if sl.start == option.start and sl.duration == option.duration})
 
     # ---- matching ----------------------------------------------------------

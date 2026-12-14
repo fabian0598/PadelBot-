@@ -118,6 +118,15 @@ class Store:
                 [(c.resource_id, club.tenant_id, c.name, int(c.indoor), int(c.double)) for c in club.courts],
             )
 
+    def delete_clubs_except(self, keep: set[str]) -> list[str]:
+        """Forget clubs that are no longer wanted. Heatmap history (heat, events) is kept."""
+        gone = [r["tenant_id"] for r in self.db.execute("SELECT tenant_id FROM clubs")
+                if r["tenant_id"] not in keep]
+        with self.db:
+            for table in ("clubs", "courts", "current_free", "scanned_dates"):
+                self.db.executemany(f"DELETE FROM {table} WHERE tenant_id=?", [(t,) for t in gone])
+        return gone
+
     def clubs(self) -> list[Club]:
         clubs = []
         for row in self.db.execute("SELECT * FROM clubs ORDER BY name"):
@@ -132,8 +141,8 @@ class Store:
         return {r["tenant_id"]: r["name"] for r in self.db.execute("SELECT tenant_id, name FROM clubs")}
 
     # ---- scans -------------------------------------------------------------
-    def record_scan(self, tenant_id: str, play_date: date, slots: list[Slot], now: datetime
-                    ) -> tuple[list[Slot], list[Slot]]:
+    def record_scan(self, tenant_id: str, play_date: date, slots: list[Slot], now: datetime,
+                    heat: bool = True) -> tuple[list[Slot], list[Slot]]:
         """Store the free slots seen for one club and day.
 
         Returns (opened, taken) compared with the previous scan of the same club and day.
@@ -175,7 +184,8 @@ class Store:
                 "DO UPDATE SET last_scan=excluded.last_scan",
                 (tenant_id, day, iso(now)),
             )
-            self._add_heat(tenant_id, play_date, slots, now)
+            if heat:  # extra checks (rechecks before booking) would skew the heatmap
+                self._add_heat(tenant_id, play_date, slots, now)
         return sorted(opened, key=lambda s: s.start), sorted(taken, key=lambda s: s.start)
 
     def _add_heat(self, tenant_id: str, play_date: date, slots: list[Slot], now: datetime) -> None:
