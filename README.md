@@ -19,6 +19,26 @@ when courts are free and when slots open up.
   `/openings` shows when slots open up: which day and hour, how long before play, and at what
   time of day they appear (release times and cancellations).
 - **Winter = indoor:** from October to April only indoor doubles courts are offered.
+- **Booking deadline:** the named booker gets a reminder after 30 minutes. After 60 minutes
+  the job moves to the next player; when everyone had a turn, anyone of the 4 can book. Offers
+  that nobody confirmed run out an hour before the game.
+- **Drop-outs:** every game has a 🙋 *Can't make it* button. The bot frees the spot, names the
+  others who voted for that slot and posts an *I'm in* button; the first to tap gets the spot.
+- **Calendar invite:** when a game is booked, the bot posts an `.ics` file to add to any calendar.
+- **Payment check:** 30 minutes after the game the bot posts what each player owes the booker,
+  with *I paid* buttons, and one reminder a day later. *Split in Playtomic* closes it. `/owed`
+  lists what is still open.
+- **Release-time alerts (beta):** the bot learns when each club releases a new day (for example
+  "14 days ahead, around 00:05") and posts a silent heads-up just before, then what the new day
+  has in your times. It needs 3 observed releases per club; `/releases` shows what it has learnt.
+- **Settings from the chat:** group admins can change playing times and switches without
+  touching the server (see below). Changes are stored in the database and survive restarts.
+- **Health alerts:** with `ADMIN_CHAT_ID` set, the admin gets a private message when Playtomic
+  stops answering for an hour or returns no free slots for 6 hours (its format may have changed),
+  and again when it works again.
+- **Summer mode (beta):** outside the indoor months, outdoor-only slots show the rain chance
+  (Open-Meteo, free, no key), rainy ones are left out of polls and alerts, and a booked outdoor
+  game gets a warning with free indoor alternatives when rain is likely.
 
 ## Commands
 
@@ -32,6 +52,20 @@ when courts are free and when slots open up.
 | `/clubs` | Clubs the bot watches |
 | `/stats` | How much data the bot has collected |
 | `/chatid` | Shows the chat id (needed once for setup) |
+| `/releases` | When each club releases new days (beta) |
+| `/owed` | Payments that are still open |
+| `/settings` | Current settings |
+
+Admin commands (group admins, or the user in `ADMIN_CHAT_ID`):
+
+| Command | What it does |
+| --- | --- |
+| `/settimes weekdays 18:00-22:30` | Playing times. Days: `mon`, `sat,sun`, `weekdays`, `weekend`, `all`. Times: `9-12,18:00-22:30` or `off` |
+| `/set alerts on\|off` | Short-notice alerts (also `releases`, `payments`, `weather`) |
+| `/set summary mon 08:00` | When the weekly summary is posted |
+| `/pause`, `/resume` | No polls or alerts for a while (data collection goes on) |
+| `/resetsettings` | Back to `config.yaml` |
+| `/health` | Is scanning working? |
 
 ## Setup
 
@@ -49,7 +83,10 @@ when courts are free and when slots open up.
    `playtomic_slot_timezone: Europe/Berlin` in `config.yaml`.
 4. **Add the bot to your group,** send `/chatid` there, and put the id in `TELEGRAM_CHAT_ID`
    in `.env`. Until then the bot only answers `/chatid`; afterwards it ignores every other chat.
-5. **Run it** on something that is always on (a small VPS or a Raspberry Pi):
+5. **Optional: admin alerts.** Open a private chat with your bot, press *Start*, send `/chatid`,
+   and put that number in `ADMIN_CHAT_ID` in `.env`. You then get a private message when
+   scanning breaks, and can change settings from anywhere.
+6. **Run it** on something that is always on (a small VPS or a Raspberry Pi):
    ```bash
    mkdir -p data        # create it as your user, so the container (not root) can write it
    docker compose up -d --build
@@ -63,7 +100,9 @@ when courts are free and when slots open up.
 
 Everything that is not secret is in [`config.yaml`](config.yaml): the search area, indoor
 months, your usual playing times per weekday, session lengths (90 then 60 minutes), the
-weekly summary time, scan intervals, alert limits and quiet hours.
+weekly summary time, scan intervals, alert limits and quiet hours, plus the booking deadline,
+payment check, release alerts, health alerts and summer mode. Settings changed with the admin
+commands override `config.yaml` until `/resetsettings`.
 
 Clubs are found automatically around Berlin. To skip one, add part of its name to
 `search.exclude_name_contains`; to add one outside the radius, add its Playtomic id
@@ -73,6 +112,8 @@ Clubs are found automatically around Berlin. To skip one, add part of its name t
 
 Playtomic has no official API for players. PadelPot reads the same public availability data
 the Playtomic website shows, without logging in, and never books or pays by itself.
+For the release-time alerts it asks for one more day per club each scan (the day after the
+last bookable one) and, once a day, checks how far ahead each club can be booked.
 It keeps the load small: only clubs near Berlin with courts you would play on, the next 2 days
 every 15 minutes and the full week once an hour, with a pause between requests and an honest
 user agent. The endpoints are undocumented and can change; parsing lives in
@@ -100,4 +141,6 @@ python -m pytest -q
 
 Code map: `playtomic.py` (data source), `store.py` (SQLite, scan diffs, heat counters),
 `planner.py` (windows, poll choices, booker rotation), `service.py` (scanning and matching),
-`heatmap.py` (charts), `bot.py` (Telegram).
+`heatmap.py` (charts), `bot.py` (Telegram), `features.py` (deadlines, drop-outs, payments,
+calendar, release alerts, chat settings, health, rain), `releases.py` (release-time learning),
+`weather.py` (Open-Meteo), `calendar.py` (.ics).

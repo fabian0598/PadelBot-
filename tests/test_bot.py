@@ -18,7 +18,7 @@ def make_bot(pot, settings):
 
 def test_app_builds_offline(pot, settings):
     app = make_bot(pot, settings).build()
-    assert len(app.handlers[0]) == 10
+    assert len(app.handlers[0]) == 20
 
 
 def test_fourth_vote_posts_offer_with_link(pot, settings, store, monkeypatch):

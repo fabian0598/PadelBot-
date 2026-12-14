@@ -61,7 +61,34 @@ CREATE TABLE IF NOT EXISTS offers (
 CREATE TABLE IF NOT EXISTS alerts (
   tenant_id TEXT, start_utc TEXT, duration INTEGER, sent_at TEXT, PRIMARY KEY (tenant_id, start_utc, duration)
 );
+CREATE TABLE IF NOT EXISTS payments (
+  offer_id INTEGER, user_id INTEGER, paid_at TEXT, PRIMARY KEY (offer_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS horizons (
+  tenant_id TEXT PRIMARY KEY, horizon_date TEXT, checked_at TEXT, full_probe_at TEXT
+);
+CREATE TABLE IF NOT EXISTS releases (
+  tenant_id TEXT, play_date TEXT, observed_at TEXT, prev_check TEXT, PRIMARY KEY (tenant_id, play_date)
+);
+CREATE TABLE IF NOT EXISTS release_alerts (
+  tenant_id TEXT, play_date TEXT, sent_at TEXT, PRIMARY KEY (tenant_id, play_date)
+);
+CREATE TABLE IF NOT EXISTS settings_overrides (
+  key TEXT PRIMARY KEY, value TEXT
+);
 """
+
+# Columns added after the first release. Added with ALTER TABLE when missing.
+FEATURE_COLUMNS = {
+    "poll_options": [("indoor_free", "INTEGER")],
+    "offers": [
+        ("price", "TEXT"), ("indoor_free", "INTEGER"),
+        ("assigned_at", "TEXT"), ("nudged_at", "TEXT"), ("tried", "TEXT"), ("open_to_all", "INTEGER DEFAULT 0"),
+        ("dropped", "TEXT"), ("join_msg_id", "INTEGER"), ("booked_at", "TEXT"),
+        ("pay_msg_id", "INTEGER"), ("pay_asked_at", "TEXT"), ("pay_reminded_at", "TEXT"),
+        ("pay_closed", "INTEGER DEFAULT 0"), ("rain_checked", "INTEGER DEFAULT 0"),
+    ],
+}
 
 
 def iso(dt: datetime) -> str:
@@ -101,8 +128,17 @@ class Store:
         self.db = sqlite3.connect(str(path), check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        self._migrate_feature_columns()
         self.tz = local_tz
         self._lock = threading.RLock()
+
+    def _migrate_feature_columns(self) -> None:
+        with self.db:
+            for table, cols in FEATURE_COLUMNS.items():
+                have = {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
+                for name, decl in cols:
+                    if name not in have:
+                        self.db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
 
     # ---- clubs -------------------------------------------------------------
     def upsert_club(self, club: Club, now: datetime) -> None:
@@ -283,9 +319,10 @@ class Store:
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO polls VALUES (?,?,?,?,0)", (poll_id, message_id, kind, iso(now)))
             self.db.executemany(
-                "INSERT OR REPLACE INTO poll_options VALUES (?,?,?,?,?,?,?,?)",
-                [(poll_id, i, o.tenant_id, o.club_name, iso(o.start), o.duration, o.courts_free, o.price)
-                 for i, o in enumerate(options) if o is not None],
+                "INSERT OR REPLACE INTO poll_options (poll_id, idx, tenant_id, club_name, start_utc, duration,"
+                " courts_free, price, indoor_free) VALUES (?,?,?,?,?,?,?,?,?)",
+                [(poll_id, i, o.tenant_id, o.club_name, iso(o.start), o.duration, o.courts_free, o.price,
+                  o.indoor_free) for i, o in enumerate(options) if o is not None],
             )
 
     def poll(self, poll_id: str) -> sqlite3.Row | None:
@@ -306,7 +343,7 @@ class Store:
         if not r:
             return None
         return SlotOption(r["tenant_id"], r["club_name"], from_iso(r["start_utc"]), r["duration"],
-                          r["courts_free"], r["price"] or "")
+                          r["courts_free"], r["price"] or "", r["indoor_free"])
 
     def set_votes(self, poll_id: str, user_id: int, option_ids: list[int], now: datetime) -> None:
         """Replace a user's votes, keeping the original time for options they already had."""
@@ -331,9 +368,11 @@ class Store:
         with self.db:
             cur = self.db.execute(
                 "INSERT INTO offers (poll_id, idx, tenant_id, club_name, start_utc, duration, players, booker_id,"
-                " status, created_at) VALUES (?,?,?,?,?,?,?,?, 'pending', ?)",
+                " status, created_at, price, indoor_free, assigned_at, tried, dropped)"
+                " VALUES (?,?,?,?,?,?,?,?, 'pending', ?,?,?,?,?, '[]')",
                 (poll_id, idx, option.tenant_id, option.club_name, iso(option.start), option.duration,
-                 json.dumps(players), booker_id, iso(now)),
+                 json.dumps(players), booker_id, iso(now), option.price, option.indoor_free, iso(now),
+                 json.dumps([booker_id])),
             )
             return int(cur.lastrowid)
 
@@ -360,6 +399,85 @@ class Store:
     def booked_offers_after(self, now: datetime) -> list[sqlite3.Row]:
         return list(self.db.execute(
             "SELECT * FROM offers WHERE status='booked' AND start_utc > ? ORDER BY start_utc", (iso(now),)))
+
+    def pending_offers(self) -> list[sqlite3.Row]:
+        return list(self.db.execute("SELECT * FROM offers WHERE status='pending' ORDER BY id"))
+
+    def offers_to_ask_payment(self, now: datetime, ask_after_min: int, max_age_days: int = 7) -> list[sqlite3.Row]:
+        """Booked games that ended a while ago (but not too long ago) and were not asked about payment yet."""
+        rows = self.db.execute(
+            "SELECT * FROM offers WHERE status='booked' AND pay_asked_at IS NULL AND start_utc > ? AND start_utc < ?",
+            (iso(now - timedelta(days=max_age_days)), iso(now)))
+        return [r for r in rows
+                if from_iso(r["start_utc"]) + timedelta(minutes=r["duration"] + ask_after_min) <= now]
+
+    def offers_open_payment(self) -> list[sqlite3.Row]:
+        return list(self.db.execute(
+            "SELECT * FROM offers WHERE pay_asked_at IS NOT NULL AND pay_closed=0 ORDER BY start_utc"))
+
+    def set_paid(self, offer_id: int, user_id: int, now: datetime) -> None:
+        with self.db:
+            self.db.execute("INSERT OR IGNORE INTO payments VALUES (?,?,?)", (offer_id, user_id, iso(now)))
+
+    def paid_users(self, offer_id: int) -> set[int]:
+        return {r["user_id"] for r in self.db.execute("SELECT user_id FROM payments WHERE offer_id=?", (offer_id,))}
+
+    def booked_offers_between(self, start: datetime, end: datetime) -> list[sqlite3.Row]:
+        return list(self.db.execute(
+            "SELECT * FROM offers WHERE status='booked' AND start_utc >= ? AND start_utc < ? ORDER BY start_utc",
+            (iso(start), iso(end))))
+
+    # ---- release times (beta) -----------------------------------------------
+    def horizon(self, tenant_id: str) -> sqlite3.Row | None:
+        return self.db.execute("SELECT * FROM horizons WHERE tenant_id=?", (tenant_id,)).fetchone()
+
+    def set_horizon(self, tenant_id: str, horizon: date | None, now: datetime, full_probe: bool = False) -> None:
+        value = horizon.isoformat() if horizon else None
+        with self.db:
+            if full_probe:
+                self.db.execute(
+                    "INSERT INTO horizons VALUES (?,?,?,?) ON CONFLICT(tenant_id) DO UPDATE SET "
+                    "horizon_date=excluded.horizon_date, checked_at=excluded.checked_at, "
+                    "full_probe_at=excluded.full_probe_at", (tenant_id, value, iso(now), iso(now)))
+            else:
+                self.db.execute("UPDATE horizons SET horizon_date=?, checked_at=? WHERE tenant_id=?",
+                                (value, iso(now), tenant_id))
+
+    def record_release(self, tenant_id: str, play_date: date, observed: datetime, prev_check: datetime) -> None:
+        with self.db:
+            self.db.execute("INSERT OR IGNORE INTO releases VALUES (?,?,?,?)",
+                            (tenant_id, play_date.isoformat(), iso(observed), iso(prev_check)))
+
+    def releases(self, tenant_id: str | None = None) -> list[sqlite3.Row]:
+        if tenant_id:
+            return list(self.db.execute("SELECT * FROM releases WHERE tenant_id=? ORDER BY play_date", (tenant_id,)))
+        return list(self.db.execute("SELECT * FROM releases ORDER BY tenant_id, play_date"))
+
+    def release_alert_sent(self, tenant_id: str, play_date: date) -> bool:
+        return self.db.execute("SELECT 1 FROM release_alerts WHERE tenant_id=? AND play_date=?",
+                               (tenant_id, play_date.isoformat())).fetchone() is not None
+
+    def mark_release_alert(self, tenant_id: str, play_date: date, now: datetime) -> None:
+        with self.db:
+            self.db.execute("INSERT OR IGNORE INTO release_alerts VALUES (?,?,?)",
+                            (tenant_id, play_date.isoformat(), iso(now)))
+
+    def release_alert_messages_since(self, since: datetime) -> int:
+        """Number of distinct heads-up messages (one message can cover several clubs)."""
+        return self.db.execute("SELECT COUNT(DISTINCT sent_at) AS n FROM release_alerts WHERE sent_at >= ?",
+                               (iso(since),)).fetchone()["n"]
+
+    # ---- settings changed from the chat -------------------------------------
+    def overrides(self) -> dict:
+        return {r["key"]: json.loads(r["value"]) for r in self.db.execute("SELECT * FROM settings_overrides")}
+
+    def set_override(self, key: str, value) -> None:
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO settings_overrides VALUES (?,?)", (key, json.dumps(value)))
+
+    def clear_overrides(self) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM settings_overrides")
 
     # ---- hot alerts --------------------------------------------------------
     def was_alerted(self, tenant_id: str, start: datetime, duration: int) -> bool:

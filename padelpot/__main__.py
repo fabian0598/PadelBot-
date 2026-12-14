@@ -53,7 +53,8 @@ def main() -> None:
     settings = load_settings()
     store = Store(settings.db_path, settings.tz)
     client = PlaytomicClient(settings.slot_tz, settings.tz, settings.request_delay_s)
-    pot = PadelPot(settings, store, client)
+    from .weather import WeatherClient
+    pot = PadelPot(settings, store, client, WeatherClient(settings.latitude, settings.longitude))
     now = datetime.now(timezone.utc)
 
     if args.cmd == "run":

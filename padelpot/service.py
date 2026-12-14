@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import httpx
 
@@ -12,7 +12,9 @@ from .config import Settings
 from .models import Club, Slot, SlotOption
 from .planner import allowed_courts, build_options, choose_booker, club_is_wanted, fits_window
 from .playtomic import PlaytomicClient
-from .store import Store
+from .releases import ReleasePattern, release_pattern
+from .store import Store, from_iso
+from .weather import WeatherClient, rain_chance
 
 log = logging.getLogger(__name__)
 
@@ -26,11 +28,37 @@ class NewOffer:
     booker_id: int
 
 
+@dataclass
+class ScanHealth:
+    """What the last scans did, for the admin health alerts. Kept in memory only."""
+
+    started: datetime | None = None
+    last_ok: datetime | None = None          # last request to Playtomic that worked
+    last_slots: datetime | None = None       # last scan that returned at least one free slot
+    last_error: str = ""
+    last_cycle_ok: int = 0
+    last_cycle_failed: int = 0
+
+    def record_cycle(self, now: datetime, ok: int, failed: int, slots: int, error: str = "") -> None:
+        if self.started is None:
+            self.started = now
+        self.last_cycle_ok, self.last_cycle_failed = ok, failed
+        if ok:
+            self.last_ok = now
+        if slots:
+            self.last_slots = now
+        if error:
+            self.last_error = error
+
+
 class PadelPot:
-    def __init__(self, settings: Settings, store: Store, client: PlaytomicClient):
+    def __init__(self, settings: Settings, store: Store, client: PlaytomicClient,
+                 weather: WeatherClient | None = None):
         self.settings = settings
         self.store = store
         self.client = client
+        self.weather = weather
+        self.health = ScanHealth()
         self._last_far_scan: datetime | None = None
 
     # ---- clubs -------------------------------------------------------------
@@ -71,6 +99,8 @@ class PadelPot:
         today = now.astimezone(self.settings.tz).date()
         month = now.astimezone(self.settings.tz).month
         opened: list[Slot] = []
+        ok = failed = seen = 0
+        error = ""
         for club in self.active_clubs(now):
             courts = allowed_courts(club, self.settings, month)
             for i in range(days):
@@ -79,10 +109,17 @@ class PadelPot:
                     slots = self.client.availability(club.tenant_id, day)
                 except httpx.HTTPError as exc:
                     log.warning("Availability failed for %s on %s: %s", club.name, day, exc)
+                    failed += 1
+                    error = f"{type(exc).__name__}: {exc}"[:200]
                     continue
+                ok += 1
+                seen += len(slots)
                 slots = [sl for sl in slots if sl.resource_id in courts]
                 new, _taken = self.store.record_scan(club.tenant_id, day, slots, now)
                 opened.extend(new)
+        if not ok and not failed:
+            error = "no clubs to scan"
+        self.health.record_cycle(now, ok, failed, seen, error)
         return opened
 
     def fresh_since(self, now: datetime) -> datetime:
@@ -156,7 +193,8 @@ class PadelPot:
                 continue
             voters = self.store.voters(poll_id, idx)
             existing = self.store.offers_for_option(poll_id, idx)
-            used = {uid for o in existing for uid in _players(o)}
+            # Players who dropped out of an offer are not matched again for the same slot.
+            used = {uid for o in existing for uid in _players(o) + _players(o, "dropped")}
             free_voters = [v for v in voters if v not in used]
             courts_left = max(option.courts_free - sum(1 for o in existing if o["status"] != "gone"), 0)
             while len(free_voters) >= n and courts_left > 0:
@@ -169,7 +207,99 @@ class PadelPot:
     def window_ok(self, option: SlotOption) -> bool:
         return fits_window(option.start.astimezone(self.settings.tz), option.duration, self.settings)
 
+    def waitlist(self, offer) -> list[int]:
+        """Voters for the offer's slot who are not playing in any offer for it and did not drop out."""
+        if offer["poll_id"] is None:
+            return []
+        busy = {uid for o in self.store.offers_for_option(offer["poll_id"], offer["idx"])
+                for uid in _players(o) + _players(o, "dropped")}
+        return [v for v in self.store.voters(offer["poll_id"], offer["idx"]) if v not in busy]
 
-def _players(row) -> list[int]:
+    # ---- release times (beta) ----------------------------------------------
+    def probe_releases(self, now: datetime) -> list[tuple[Club, date, list[Slot]]]:
+        """Look one day past each club's booking horizon. Returns (club, day, free slots) for days just released.
+
+        Once a day per club, the horizon itself is found by probing days ahead (stops after two
+        empty days in a row). Costs one extra request per club per scan, plus that daily probe.
+        """
+        s = self.settings
+        if not s.releases_enabled:
+            return []
+        today = now.astimezone(s.tz).date()
+        released = []
+        for club in self.active_clubs(now):
+            h = self.store.horizon(club.tenant_id)
+            try:
+                if h is None or h["full_probe_at"] is None or \
+                        now - from_iso(h["full_probe_at"]) >= timedelta(hours=24):
+                    self.store.set_horizon(club.tenant_id, self._find_horizon(club, today), now, full_probe=True)
+                    continue
+                if h["horizon_date"] is None:
+                    continue  # bookable beyond max_days_ahead or nothing at all: cannot track
+                day = date.fromisoformat(h["horizon_date"]) + timedelta(days=1)
+                if (day - today).days > s.releases_max_days_ahead:
+                    continue
+                slots = self.client.availability(club.tenant_id, day)
+            except httpx.HTTPError as exc:
+                log.warning("Release probe failed for %s: %s", club.name, exc)
+                continue
+            slots = [sl for sl in slots if sl.resource_id in allowed_courts(club, s, now.astimezone(s.tz).month)]
+            if slots:
+                prev = from_iso(h["checked_at"])
+                # Only a short gap between two probes gives a useful release time.
+                if now - prev <= timedelta(minutes=3 * s.near_interval_min):
+                    self.store.record_release(club.tenant_id, day, now, prev)
+                    released.append((club, day, slots))
+                self.store.set_horizon(club.tenant_id, day, now)
+            else:
+                self.store.set_horizon(club.tenant_id, day - timedelta(days=1), now)
+        return released
+
+    def _find_horizon(self, club: Club, today: date) -> date | None:
+        last = None
+        empty_run = 0
+        for i in range(1, self.settings.releases_max_days_ahead + 1):
+            day = today + timedelta(days=i)
+            if self.client.availability(club.tenant_id, day):
+                last, empty_run = day, 0
+            else:
+                empty_run += 1
+                if last is not None and empty_run >= 2:
+                    return last
+        # Still open at max_days_ahead (or never open): nothing to learn.
+        return None if empty_run == 0 else last
+
+    def release_patterns(self) -> dict[str, ReleasePattern]:
+        result = {}
+        for club in self.store.clubs():
+            p = release_pattern(self.store.releases(club.tenant_id), self.settings.tz,
+                                self.settings.releases_min_observations)
+            if p:
+                result[club.tenant_id] = p
+        return result
+
+    # ---- summer mode (beta) ------------------------------------------------
+    def summer(self, now: datetime) -> bool:
+        return (self.weather is not None and self.settings.weather_enabled
+                and now.astimezone(self.settings.tz).month not in self.settings.indoor_only_months)
+
+    def rain(self, option: SlotOption, now: datetime, fetch: bool = True) -> int | None:
+        """Rain probability for an outdoor-only option in summer, else None.
+
+        With fetch, refreshes the forecast when it is older than an hour (a web request, so call it
+        from a worker thread). Without, uses whatever forecast is cached.
+        """
+        if not option.outdoor_only or not self.summer(now):
+            return None
+        forecast = self.weather.forecast() if fetch else self.weather.cached
+        return rain_chance(forecast, option.start, option.end)
+
+    def drop_rainy(self, options: list[SlotOption], now: datetime) -> list[SlotOption]:
+        """Leave out outdoor-only options where rain is likely."""
+        limit = self.settings.rain_probability_pct
+        return [o for o in options if (self.rain(o, now) or 0) < limit]
+
+
+def _players(row, column: str = "players") -> list[int]:
     import json
-    return json.loads(row["players"] or "[]")
+    return json.loads(row[column] or "[]")
