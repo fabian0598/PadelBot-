@@ -48,14 +48,16 @@ when courts are free and when slots open up.
    Compare a few times with the Playtomic app. If they are off by one hour, set
    `playtomic_slot_timezone: Europe/Berlin` in `config.yaml`.
 4. **Add the bot to your group,** send `/chatid` there, and put the id in `TELEGRAM_CHAT_ID`
-   in `.env`. The bot ignores every other chat.
+   in `.env`. Until then the bot only answers `/chatid`; afterwards it ignores every other chat.
 5. **Run it** on something that is always on (a small VPS or a Raspberry Pi):
    ```bash
+   mkdir -p data        # create it as your user, so the container (not root) can write it
    docker compose up -d --build
    # or without Docker:
    python -m padelpot run
    ```
-   The database is stored in `data/` (gitignored). Back it up if you care about the heatmap history.
+   The container runs as user id 1000. If `id -u` shows another number, set `PADELPOT_UID` and
+   `PADELPOT_GID` in `.env`. The database is stored in `data/` (gitignored). Back it up if you care about the heatmap history.
 
 ## Settings
 
