@@ -5,10 +5,10 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from padelpot.config import load_settings
-from padelpot.playtomic import parse_availability, parse_club
-from padelpot.service import PadelPot
-from padelpot.store import Store
+from padelbot.config import load_settings
+from padelbot.playtomic import parse_availability, parse_club
+from padelbot.service import PadelService
+from padelbot.store import Store
 
 FIX = Path(__file__).parent / "fixtures"
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -56,6 +56,6 @@ def client():
 
 @pytest.fixture
 def pot(settings, store, client):
-    p = PadelPot(settings, store, client)
+    p = PadelService(settings, store, client)
     p.refresh_clubs(datetime(2026, 12, 14, 8, tzinfo=UTC))
     return p

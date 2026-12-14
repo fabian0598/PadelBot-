@@ -1,4 +1,4 @@
-# PadelPot
+# PadelBot
 
 A Telegram group bot for a group of friends who play padel in Berlin. It watches the indoor
 courts on Playtomic, posts what is free, asks the group who can play, and once 4 people say
@@ -76,8 +76,8 @@ Admin commands (group admins, or the user in `ADMIN_CHAT_ID`):
 3. **Check the data (once).** On the machine that will run the bot:
    ```bash
    pip install -r requirements.txt
-   python -m padelpot discover        # lists clubs near Berlin with their indoor courts
-   python -m padelpot slots --all     # free courts for today and tomorrow
+   python -m padelbot discover        # lists clubs near Berlin with their indoor courts
+   python -m padelbot slots --all     # free courts for today and tomorrow
    ```
    Compare a few times with the Playtomic app. If they are off by one hour, set
    `playtomic_slot_timezone: Europe/Berlin` in `config.yaml`.
@@ -91,10 +91,21 @@ Admin commands (group admins, or the user in `ADMIN_CHAT_ID`):
    mkdir -p data        # create it as your user, so the container (not root) can write it
    docker compose up -d --build
    # or without Docker:
-   python -m padelpot run
+   python -m padelbot run
    ```
-   The container runs as user id 1000. If `id -u` shows another number, set `PADELPOT_UID` and
-   `PADELPOT_GID` in `.env`. The database is stored in `data/` (gitignored). Back it up if you care about the heatmap history.
+   The container runs as user id 1000. If `id -u` shows another number, set `PADELBOT_UID` and
+   `PADELBOT_GID` in `.env`. The database is stored in `data/` (gitignored). Back it up if you care about the heatmap history.
+
+### Upgrading from PadelPot
+
+The project was called PadelPot before. If you already run it:
+
+- Stop the old container first with `docker compose down`, then pull and run `docker compose up -d --build --remove-orphans`.
+  The Compose service is now called `padelbot`, so an old `padelpot` container would otherwise keep polling with the same token.
+- `data/padelpot.sqlite` is renamed to `data/padelbot.sqlite` on the next start, so the heatmap history is kept.
+- Rename `PADELPOT_*` in `.env` to `PADELBOT_*`. The old `PADELPOT_DB` and `PADELPOT_CONFIG` still work;
+  `PADELPOT_UID`/`PADELPOT_GID` do not, because Docker Compose reads only the new names.
+- Commands are now `python -m padelbot ...`.
 
 ## Settings
 
@@ -110,21 +121,21 @@ Clubs are found automatically around Berlin. To skip one, add part of its name t
 
 ## How it uses Playtomic
 
-Playtomic has no official API for players. PadelPot reads the same public availability data
+Playtomic has no official API for players. PadelBot reads the same public availability data
 the Playtomic website shows, without logging in, and never books or pays by itself.
 For the release-time alerts it asks for one more day per club each scan (the day after the
 last bookable one) and, once a day, checks how far ahead each club can be booked.
 It keeps the load small: only clubs near Berlin with courts you would play on, the next 2 days
 every 15 minutes and the full week once an hour, with a pause between requests and an honest
 user agent. The endpoints are undocumented and can change; parsing lives in
-`padelpot/playtomic.py` and is covered by tests.
+`padelbot/playtomic.py` and is covered by tests.
 
 ## Privacy and the public repo
 
 This repository is public. It contains code and public club data only.
 
 - The bot token and chat id live in `.env` (gitignored) or the host's environment.
-- Player names and Telegram ids are stored only in `data/padelpot.sqlite` (gitignored).
+- Player names and Telegram ids are stored only in `data/padelbot.sqlite` (gitignored).
   Deleting `data/` wipes everything.
 - The HTTP client log level is set to WARNING because Telegram request URLs contain the token.
 - CI runs [gitleaks](https://github.com/gitleaks/gitleaks) on every push, and

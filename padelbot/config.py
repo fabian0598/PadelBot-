@@ -82,12 +82,37 @@ class Settings:
     bot_token: str = field(default="", repr=False)
     chat_id: int | None = None
     admin_chat_id: int | None = None
-    db_path: Path = Path("data/padelpot.sqlite")
+    db_path: Path = Path("data/padelbot.sqlite")  # keep in sync with DEFAULT_DB
+
+
+DEFAULT_DB = Path("data/padelbot.sqlite")
+LEGACY_DB = Path("data/padelpot.sqlite")  # name before the PadelPot -> PadelBot rename
+
+
+def _env(env: dict, name: str) -> str | None:
+    """PADELBOT_<name>, or the old PADELPOT_<name> so existing .env files keep working."""
+    return env.get(f"PADELBOT_{name}") or env.get(f"PADELPOT_{name}")
+
+
+def migrate_legacy_db(db_path: Path) -> bool:
+    """Rename data/padelpot.sqlite (and its -wal/-shm files) to the new default name once.
+
+    Only for the default path, and only when the new file does not exist yet, so nothing is overwritten.
+    """
+    db_path = Path(db_path)
+    legacy = db_path.with_name(LEGACY_DB.name)
+    if db_path.name != DEFAULT_DB.name or db_path.exists() or not legacy.exists():
+        return False
+    for suffix in ("", "-wal", "-shm"):
+        old = legacy.with_name(legacy.name + suffix)
+        if old.exists():
+            old.rename(db_path.with_name(db_path.name + suffix))
+    return True
 
 
 def load_settings(config_path: str | os.PathLike | None = None, env: dict | None = None) -> Settings:
     env = dict(os.environ if env is None else env)
-    path = Path(config_path or env.get("PADELPOT_CONFIG") or "config.yaml")
+    path = Path(config_path or _env(env, "CONFIG") or "config.yaml")
     raw = yaml.safe_load(path.read_text()) if path.exists() else {}
     raw = raw or {}
 
@@ -158,7 +183,7 @@ def load_settings(config_path: str | os.PathLike | None = None, env: dict | None
         bot_token=env.get("TELEGRAM_BOT_TOKEN", ""),
         chat_id=int(chat_id) if chat_id else None,
         admin_chat_id=int(admin_chat_id) if admin_chat_id else None,
-        db_path=Path(env.get("PADELPOT_DB", "data/padelpot.sqlite")),
+        db_path=Path(_env(env, "DB") or DEFAULT_DB),
     )
 
 

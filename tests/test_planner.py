@@ -1,10 +1,10 @@
 from datetime import datetime, timezone
 
 from conftest import BERLIN, load
-from padelpot.models import SlotOption
-from padelpot.planner import (allowed_courts, build_options, choose_booker, in_quiet_hours, pick_poll_options,
+from padelbot.models import SlotOption
+from padelbot.planner import (allowed_courts, build_options, choose_booker, in_quiet_hours, pick_poll_options,
                               poll_label, weekly_summary_text)
-from padelpot.playtomic import parse_availability, parse_club
+from padelbot.playtomic import parse_availability, parse_club
 from zoneinfo import ZoneInfo
 
 

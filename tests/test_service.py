@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 from conftest import BERLIN
-from padelpot.heatmap import availability_matrix, openings_data, render_availability, render_openings
+from padelbot.heatmap import availability_matrix, openings_data, render_availability, render_openings
 
 UTC = timezone.utc
 NOW = datetime(2026, 12, 15, 8, 0, tzinfo=UTC)  # Tue 09:00 Berlin

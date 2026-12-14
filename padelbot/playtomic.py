@@ -27,7 +27,7 @@ from .models import Club, Court, Slot
 log = logging.getLogger(__name__)
 
 BASE_URL = "https://api.playtomic.io/v1"
-USER_AGENT = "PadelPot/0.1 (private friends group bot; low volume)"
+USER_AGENT = "PadelBot/0.1 (private friends group bot; low volume)"
 
 
 def parse_club(data: dict) -> Club:

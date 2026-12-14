@@ -31,7 +31,7 @@ def game_ics(uid: str, start: datetime, duration_min: int, club: str, address: s
     end = start + timedelta(minutes=duration_min)
     description = "Players: " + ", ".join(players) + f"\nBooking: {link}"
     lines = [
-        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//PadelPot//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//PadelBot//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
         "BEGIN:VEVENT",
         f"UID:{uid}",
         f"DTSTAMP:{_utc(now)}",

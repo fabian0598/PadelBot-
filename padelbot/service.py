@@ -51,7 +51,7 @@ class ScanHealth:
             self.last_error = error
 
 
-class PadelPot:
+class PadelService:
     def __init__(self, settings: Settings, store: Store, client: PlaytomicClient,
                  weather: WeatherClient | None = None):
         self.settings = settings

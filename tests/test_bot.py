@@ -4,8 +4,8 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
-from padelpot import bot as botmod
-from padelpot.bot import PadelBot
+from padelbot import bot as botmod
+from padelbot.bot import PadelBot
 
 NOW = datetime(2026, 12, 15, 8, 0, tzinfo=timezone.utc)
 

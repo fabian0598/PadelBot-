@@ -1,4 +1,4 @@
-"""Command line: python -m padelpot [run|discover|slots|heatmap]"""
+"""Command line: python -m padelbot [run|discover|slots|heatmap]"""
 
 from __future__ import annotations
 
@@ -8,9 +8,9 @@ import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from .config import load_settings
+from .config import load_settings, migrate_legacy_db
 from .playtomic import PlaytomicClient
-from .service import PadelPot
+from .service import PadelService
 from .store import Store
 
 
@@ -36,7 +36,7 @@ def _env_value(raw: str) -> str:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="padelpot")
+    parser = argparse.ArgumentParser(prog="padelbot")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("run", help="run the Telegram bot")
     sub.add_parser("discover", help="list clubs near the configured location and their courts")
@@ -51,10 +51,12 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # its log lines contain the bot token
     settings = load_settings()
+    if migrate_legacy_db(settings.db_path):
+        logging.info("Renamed the old padelpot database to %s", settings.db_path)
     store = Store(settings.db_path, settings.tz)
     client = PlaytomicClient(settings.slot_tz, settings.tz, settings.request_delay_s)
     from .weather import WeatherClient
-    pot = PadelPot(settings, store, client, WeatherClient(settings.latitude, settings.longitude))
+    pot = PadelService(settings, store, client, WeatherClient(settings.latitude, settings.longitude))
     now = datetime.now(timezone.utc)
 
     if args.cmd == "run":
