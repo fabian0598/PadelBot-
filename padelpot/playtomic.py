@@ -4,6 +4,10 @@ Playtomic has no official API for players. This uses the same public, unauthenti
 endpoints the Playtomic web app reads. They are undocumented and can change, so all
 parsing is kept here and covered by tests with recorded responses.
 
+Checked against other open-source Playtomic readers (Dec 2026): /v1/availability takes
+sport_id, tenant_id, start_min and start_max (at most one day apart), and returns start_date and
+start_time in UTC. Club pages open at app.playtomic.io/tenant/<tenant_id>.
+
 House rules: read only, only the configured clubs, a pause between requests, an honest
 user agent, no proxies or tricks.
 """

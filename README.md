@@ -65,7 +65,7 @@ weekly summary time, scan intervals, alert limits and quiet hours.
 
 Clubs are found automatically around Berlin. To skip one, add part of its name to
 `search.exclude_name_contains`; to add one outside the radius, add its Playtomic id
-(from `playtomic.com/tenant/<id>`) to `search.include_tenant_ids`.
+(the `<id>` in `app.playtomic.io/tenant/<id>`) to `search.include_tenant_ids`.
 
 ## How it uses Playtomic
 

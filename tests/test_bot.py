@@ -34,6 +34,6 @@ def test_fourth_vote_posts_offer_with_link(pot, settings, store, monkeypatch):
         asyncio.run(b.on_poll_answer(update, context))
     assert context.bot.send_message.await_count == 1
     text = context.bot.send_message.await_args.args[1]
-    assert "We have 4!" in text and "playtomic.com/tenant/" in text
+    assert "We have 4!" in text and "app.playtomic.io/tenant/" in text
     offer = store.offer(1)
     assert offer["message_id"] == 42 and offer["status"] == "pending"
