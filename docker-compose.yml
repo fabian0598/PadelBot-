@@ -1,0 +1,7 @@
+services:
+  padelpot:
+    build: .
+    restart: unless-stopped
+    env_file: .env          # gitignored, holds the bot token and chat id
+    volumes:
+      - ./data:/app/data    # gitignored, holds the database

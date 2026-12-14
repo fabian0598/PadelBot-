@@ -1,0 +1,21 @@
+# Secrets and private runtime data: never commit these (the repo is public)
+.env
+.env.*
+!.env.example
+data/
+*.sqlite
+*.sqlite3
+*.db
+logs/
+*.log
+heatmap*.png
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+build/
+dist/

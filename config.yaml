@@ -1,0 +1,66 @@
+# PadelPot settings. This file is public: put nothing private here.
+# Secrets (bot token, group chat id) go in environment variables, see .env.example.
+
+timezone: Europe/Berlin
+
+# Where to look for clubs (Berlin centre) and how far.
+search:
+  latitude: 52.5200
+  longitude: 13.4050
+  radius_m: 30000
+  # Extra Playtomic club ids to always include (public ids from playtomic.com/tenant/<id>).
+  include_tenant_ids: []
+  # Skip clubs whose name contains any of these words (case-insensitive).
+  exclude_name_contains: []
+
+# Courts the bot offers.
+courts:
+  doubles_only: true
+  # In these months only indoor courts are offered (Oct-Apr).
+  indoor_only_months: [10, 11, 12, 1, 2, 3, 4]
+
+# Times the group likes to play, per weekday (local time). A slot must fit fully inside a window.
+windows:
+  mon: ["18:00-22:30"]
+  tue: ["18:00-22:30"]
+  wed: ["18:00-22:30"]
+  thu: ["18:00-22:30"]
+  fri: ["17:00-22:30"]
+  sat: ["09:00-20:00"]
+  sun: ["09:00-21:00"]
+
+# Session lengths in minutes, most preferred first.
+durations: [90, 60]
+
+players_needed: 4
+
+# Weekly summary and poll (local time). weekday: 0 = Monday.
+weekly_summary:
+  weekday: 0
+  time: "08:00"
+  days_ahead: 7
+  max_poll_options: 10
+  max_options_per_day: 2
+
+# How often to check Playtomic. Near days are checked often (cancellations), far days less often.
+scan:
+  near_days: 2
+  near_interval_min: 15
+  far_days: 7
+  far_interval_min: 60
+  # Pause between two requests to Playtomic, to stay polite.
+  request_delay_s: 2.0
+
+# Short-notice alerts when a court in a preferred window opens up.
+hot_alerts:
+  enabled: true
+  within_hours: 48
+  min_hours_ahead: 3
+  max_per_day: 3
+
+quiet_hours: "23:00-08:00"
+
+reminder_hours_before: 3
+
+# Playtomic returns slot times in this zone. Check once against the app (python -m padelpot slots).
+playtomic_slot_timezone: UTC
