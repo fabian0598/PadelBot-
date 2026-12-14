@@ -19,6 +19,7 @@ from telegram.ext import (
 )
 
 from .config import Settings
+from .features import FEATURES_HELP, FeaturesMixin
 from .heatmap import (
     availability_caption,
     availability_matrix,
@@ -55,6 +56,7 @@ HELP = """🎾 <b>PadelPot</b> finds free padel courts and organises the group.
 When 4 people vote for the same slot, the bot picks a booker and posts the booking link."""
 
 
+
 def now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -63,13 +65,14 @@ def mention(user_id: int, name: str) -> str:
     return f'<a href="tg://user?id={user_id}">{html.escape(name)}</a>'
 
 
-class PadelBot:
+class PadelBot(FeaturesMixin):
     def __init__(self, settings: Settings, pot: PadelPot):
         self.s = settings
         self.pot = pot
         self.store = pot.store
         # Only scans take this lock (so two scans never overlap). Reads and rechecks don't wait for it.
         self.scan_lock = asyncio.Lock()
+        self.init_features()  # applies settings changed from the chat
 
     # ---- helpers -----------------------------------------------------------
     def _allowed(self, update: Update) -> bool:
@@ -133,7 +136,8 @@ class PadelBot:
 
     async def cmd_help(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         if self._allowed(update):
-            await update.effective_message.reply_text(HELP, parse_mode=ParseMode.HTML)
+            await update.effective_message.reply_text(
+                HELP + FEATURES_HELP.format(handover=self.s.booking_handover_after_min), parse_mode=ParseMode.HTML)
 
     async def cmd_slots(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not self._allowed(update):
@@ -152,6 +156,8 @@ class PadelBot:
         else:
             start, end = now, now + timedelta(days=3)
         options = await self._run(self.pot.options, start, end, only_windows, now)
+        if self.pot.summer(now):
+            await asyncio.to_thread(self.pot.weather.forecast)  # fetch off the event loop, then cached
         stale = self._stale_note(now)
         if not options:
             await update.effective_message.reply_text("No free courts found for that time. 😕" + stale)
@@ -160,7 +166,8 @@ class PadelBot:
         for o in options[:20]:
             extra = per_person(o.price, self.s.players_needed)
             lines.append(f"• {html.escape(format_option(o, self.s))} – {o.courts_free} court"
-                         f"{'s' if o.courts_free > 1 else ''}{' · ' + extra if extra else ''}")
+                         f"{'s' if o.courts_free > 1 else ''}{' · ' + extra if extra else ''}"
+                         f"{self.rain_note(o, now)}")
         if len(options) > 20:
             lines.append(f"…and {len(options) - 20} more")
         last = self.store.last_scan()
@@ -237,6 +244,7 @@ class PadelBot:
         end = datetime(today.year, today.month, today.day, tzinfo=self.s.tz) + timedelta(days=days)
         options = await self._run(self.pot.options, now + timedelta(hours=self.s.hot_min_hours_ahead), end,
                                   True, now)
+        options = await self._run(self.pot.drop_rainy, options, now)  # summer only
         await context.bot.send_message(chat_id, weekly_summary_text(options, self.s, today, days)
                                        + self._stale_note(now))
         picks = pick_poll_options(options, self.s)
@@ -245,7 +253,7 @@ class PadelBot:
         msg = await context.bot.send_poll(
             chat_id,
             question=f"Who can play? Vote for every slot that works. {self.s.players_needed} votes = we book.",
-            options=[poll_label(o, self.s) for o in picks],
+            options=[(poll_label(o, self.s) + self.rain_note(o, now))[:100] for o in picks],
             is_anonymous=False,
             allows_multiple_answers=True,
         )
@@ -256,7 +264,8 @@ class PadelBot:
             await self._scan(self.pot.scan, now_utc(), self.s.far_days)
         except Exception:
             log.exception("Weekly scan failed, posting from the last data")
-        await self.post_week(context)
+        if not self.s.paused:
+            await self.post_week(context)
 
     # ---- scanning and hot alerts ------------------------------------------
     async def job_scan(self, context: ContextTypes.DEFAULT_TYPE):
@@ -268,10 +277,16 @@ class PadelBot:
             days = self.pot.days_to_scan(now)
             opened = await self._scan(self.pot.scan, now, days)
             log.info("Scanned %d days, %d slots opened", days, len(opened))
-        except Exception:  # keep the job alive
+            released = await self._scan(self.pot.probe_releases, now)
+        except Exception as exc:  # keep the job alive
             log.exception("Scan failed")
+            self.pot.health.record_cycle(now, 0, 1, 0, f"{type(exc).__name__}: {exc}"[:200])
+            await self.check_health(context.bot, now)
             return
-        if opened and self.s.hot_alerts_enabled and self.s.chat_id:
+        await self.check_health(context.bot, now)
+        if released:
+            await self.post_released(context.bot, released, now)
+        if opened and self.s.hot_alerts_enabled and self.s.chat_id and not self.s.paused:
             await self.send_hot_alerts(context, opened, now)
         await self.close_finished_polls(context, now)
 
@@ -292,10 +307,11 @@ class PadelBot:
             return
         local_midnight = datetime.combine(now.astimezone(self.s.tz).date(), time(0), tzinfo=self.s.tz)
         budget = self.s.hot_max_per_day - self.store.alerts_since(local_midnight)
-        for option in self.pot.hot_candidates(opened, now)[:max(budget, 0)]:
+        candidates = await self._run(self.pot.drop_rainy, self.pot.hot_candidates(opened, now), now)
+        for option in candidates[:max(budget, 0)]:
             msg = await context.bot.send_poll(
                 self.s.chat_id,
-                question=f"🔥 Court just opened: {poll_label(option, self.s)}"[:300],
+                question=f"🔥 Court just opened: {poll_label(option, self.s)}{self.rain_note(option, now)}"[:300],
                 options=["I'm in 🎾", "Can't"],
                 is_anonymous=False,
             )
@@ -337,25 +353,39 @@ class PadelBot:
         o = self.store.offer(offer_id)
         option = SlotOption(o["tenant_id"], o["club_name"], from_iso(o["start_utc"]), o["duration"], 1)
         players = json.loads(o["players"])
-        names = ", ".join(mention(p, self.store.player_name(p)) for p in players)
+        names = ", ".join(mention(p, self.store.player_name(p)) for p in players) or "nobody yet"
+        need = self.s.players_needed
+        count = f" ({len(players)}/{need})" if len(players) < need else ""
         club = self._club(o["tenant_id"])
         link = club.booking_url if club else "https://playtomic.com"
         when = html.escape(format_option(option, self.s))
         booker = mention(o["booker_id"], self.store.player_name(o["booker_id"]))
         if o["status"] == "booked":
-            return f"✅ <b>Booked:</b> {when}\nPlayers: {names}\nBooked by {booker}. Have fun! 🎾"
+            return f"✅ <b>Booked:</b> {when}\nPlayers{count}: {names}\nBooked by {booker}. Have fun! 🎾"
         if o["status"] == "gone":
             return f"❌ <s>{when}</s> was gone before booking. Try /slots."
-        return (f"🎾 <b>We have {len(players)}!</b> {when}\nPlayers: {names}\n\n"
-                f"{booker}, please book now: <a href=\"{html.escape(link)}\">open in Playtomic</a> "
-                f"(split the payment in the app), then tap ✅.")
+        if o["status"] == "expired":
+            return f"⌛ <s>{when}</s>: nobody confirmed the booking in time. If you did book, tell the group."
+        if o["open_to_all"]:
+            ask = (f"Anyone of you, please book: <a href=\"{html.escape(link)}\">open in Playtomic</a>, "
+                   f"then tap ✅.")
+        else:
+            ask = (f"{booker}, please book now: <a href=\"{html.escape(link)}\">open in Playtomic</a> "
+                   f"(split the payment in the app), then tap ✅.")
+        return f"🎾 <b>We have {len(players)}!</b> {when}\nPlayers{count}: {names}\n\n{ask}"
 
-    def offer_buttons(self, offer_id: int) -> InlineKeyboardMarkup:
+    def offer_buttons(self, offer_id: int) -> InlineKeyboardMarkup | None:
+        o = self.store.offer(offer_id)
+        drop = InlineKeyboardButton("🙋 Can't make it", callback_data=f"drop:{offer_id}")
+        if o["status"] == "booked":
+            return InlineKeyboardMarkup([[drop]])
+        if o["status"] != "pending":
+            return None
         return InlineKeyboardMarkup([[
             InlineKeyboardButton("✅ Booked", callback_data=f"booked:{offer_id}"),
             InlineKeyboardButton("❌ Gone", callback_data=f"gone:{offer_id}"),
             InlineKeyboardButton("🔁 Other booker", callback_data=f"swap:{offer_id}"),
-        ]])
+        ], [drop]])
 
     async def on_button(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         query = update.callback_query
@@ -372,21 +402,26 @@ class PadelBot:
         now = now_utc()
         offer_id = offer["id"]
         if action == "booked":
-            self.store.update_offer(offer_id, status="booked", booker_id=user.id)
+            self.store.update_offer(offer_id, status="booked", booker_id=user.id, booked_at=iso(now))
             self.store.record_booking(user.id, now)
             self.schedule_reminder(context.job_queue, offer_id)
             await query.answer("Great, booked!")
             await query.edit_message_text(self.offer_text(offer_id), parse_mode=ParseMode.HTML,
+                                          reply_markup=self.offer_buttons(offer_id),
                                           disable_web_page_preview=True)
+            await self.send_calendar(context.bot, offer_id, reply_to=offer["message_id"])
         elif action == "gone":
             self.store.update_offer(offer_id, status="gone")
             await query.answer("Marked as gone.")
             await query.edit_message_text(self.offer_text(offer_id), parse_mode=ParseMode.HTML)
         elif action == "swap":
             others = [p for p in players if p != offer["booker_id"]]
+            tried = json.loads(offer["tried"] or "[]")
+            untried = [p for p in others if p not in tried] or others
             from .planner import choose_booker
-            new_booker = choose_booker(others, self.store.players()) if others else offer["booker_id"]
-            self.store.update_offer(offer_id, booker_id=new_booker)
+            new_booker = choose_booker(untried, self.store.players()) if untried else offer["booker_id"]
+            self.store.update_offer(offer_id, booker_id=new_booker, assigned_at=iso(now), nudged_at=None,
+                                    tried=json.dumps(tried + [new_booker]))
             await query.answer("Booker changed.")
             await query.edit_message_text(self.offer_text(offer_id), parse_mode=ParseMode.HTML,
                                           reply_markup=self.offer_buttons(offer_id),
@@ -434,16 +469,26 @@ class PadelBot:
         app.add_handler(CommandHandler("openings", self.cmd_openings))
         app.add_handler(CommandHandler("clubs", self.cmd_clubs))
         app.add_handler(CommandHandler("stats", self.cmd_stats))
+        app.add_handler(CommandHandler("releases", self.cmd_releases))
+        app.add_handler(CommandHandler("owed", self.cmd_owed))
+        app.add_handler(CommandHandler("settings", self.cmd_settings))
+        app.add_handler(CommandHandler("settimes", self.cmd_settimes))
+        app.add_handler(CommandHandler("set", self.cmd_set))
+        app.add_handler(CommandHandler("pause", self.cmd_pause))
+        app.add_handler(CommandHandler("resume", self.cmd_resume))
+        app.add_handler(CommandHandler("resetsettings", self.cmd_resetsettings))
+        app.add_handler(CommandHandler("health", self.cmd_health))
         app.add_handler(PollAnswerHandler(self.on_poll_answer))
+        app.add_handler(CallbackQueryHandler(self.on_feature_button, pattern=r"^(drop|join|paid|paysplit):\d+$"))
         app.add_handler(CallbackQueryHandler(self.on_button))
         app.add_error_handler(self.on_error)
+        app.add_error_handler(self.on_error_admin)
 
         jq = app.job_queue
         jq.run_repeating(self.job_scan, interval=timedelta(minutes=self.s.near_interval_min), first=5)
+        jq.run_repeating(self.job_housekeeping, interval=timedelta(minutes=5), first=60)
         if self.s.chat_id:
-            # python-telegram-bot counts days from Sunday = 0.
-            ptb_day = (self.s.summary_weekday + 1) % 7
-            jq.run_daily(self.job_weekly, time=self.s.summary_time.replace(tzinfo=self.s.tz), days=(ptb_day,))
+            self.schedule_weekly(jq)
             for o in self.store.booked_offers_after(now_utc()):
                 self.schedule_reminder(jq, o["id"])
         return app

@@ -53,7 +53,13 @@ class SlotOption:
     duration: int
     courts_free: int
     price: str = ""
+    # How many of the free courts are indoor. None = unknown.
+    indoor_free: int | None = None
 
     @property
     def end(self) -> datetime:
         return self.start + timedelta(minutes=self.duration)
+
+    @property
+    def outdoor_only(self) -> bool:
+        return self.indoor_free == 0

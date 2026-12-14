@@ -50,6 +50,7 @@ def build_options(slots: list[Slot], clubs: dict[str, Club], settings: Settings,
     options = []
     for (tenant_id, start, duration), group in grouped.items():
         club = clubs.get(tenant_id)
+        indoor_ids = {c.resource_id for c in club.courts if c.indoor} if club else set()
         options.append(SlotOption(
             tenant_id=tenant_id,
             club_name=club.name if club else tenant_id,
@@ -57,6 +58,7 @@ def build_options(slots: list[Slot], clubs: dict[str, Club], settings: Settings,
             duration=duration,
             courts_free=len({s.resource_id for s in group}),
             price=group[0].price,
+            indoor_free=len({s.resource_id for s in group} & indoor_ids) if club else None,
         ))
     return sorted(options, key=lambda o: (o.start, settings.durations.index(o.duration), -o.courts_free))
 

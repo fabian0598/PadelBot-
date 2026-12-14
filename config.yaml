@@ -64,3 +64,38 @@ reminder_hours_before: 3
 
 # Playtomic returns slot times in this zone. Check once against the app (python -m padelpot slots).
 playtomic_slot_timezone: UTC
+
+# Booking deadline: the named booker gets a reminder, then the job moves to the next player.
+booking:
+  nudge_after_min: 30
+  handover_after_min: 60
+  # Stop chasing when the game starts in less than this.
+  stop_before_start_min: 60
+
+# After a game, ask everyone to pay the booker (skip with "Split in app").
+payments:
+  enabled: true
+  ask_after_min: 30
+  remind_after_hours: 24
+
+# Beta: learn when each club releases new days and post a heads-up just before.
+releases:
+  enabled: true
+  max_days_ahead: 21
+  min_observations: 3
+  alerts: true
+  alert_minutes_before: 10
+  max_alerts_per_day: 2
+  # Only these clubs (part of the name); empty = all clubs.
+  alert_clubs: []
+
+# Private messages to the admin (ADMIN_CHAT_ID) when scanning breaks.
+health:
+  alert_after_min: 60
+  no_slots_alert_hours: 6
+
+# Beta, outside the indoor months: rain forecast (Open-Meteo) for outdoor courts.
+summer:
+  weather: true
+  rain_probability_pct: 60
+  rain_check_hours_before: 24
