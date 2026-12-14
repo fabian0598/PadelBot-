@@ -110,14 +110,16 @@ choosing who books) and leaves the one tap that costs money to a person. With 8 
    Compare a few times with the Playtomic app. If they are off by one hour, set
    `playtomic_slot_timezone: Europe/Berlin` in `config.yaml`.
 4. **Add the bot to your group,** send `/chatid` there, and put the id in `TELEGRAM_CHAT_ID`
-   in `.env`. The bot ignores every other chat.
+   in `.env`. Until then the bot only answers `/chatid`; afterwards it ignores every other chat.
 5. **Run it** on something that is always on (a small VPS or a Raspberry Pi):
    ```bash
+   mkdir -p data        # create it as your user, so the container (not root) can write it
    docker compose up -d --build
    # or without Docker:
    python -m padelpot run
    ```
-   The database is stored in `data/` (gitignored). Back it up if you care about the heatmap history.
+   The container runs as user id 1000. If `id -u` shows another number, set `PADELPOT_UID` and
+   `PADELPOT_GID` in `.env`. The database is stored in `data/` (gitignored). Back it up if you care about the heatmap history.
 
 ## Settings
 
@@ -135,7 +137,7 @@ Everything that is not secret is in [`config.yaml`](config.yaml):
 | Reminder | 3 h before play |
 
 To skip a club, add part of its name to `search.exclude_name_contains`. To add one outside the
-radius, add its Playtomic id (from `playtomic.com/tenant/<id>`) to `search.include_tenant_ids`.
+radius, add its Playtomic id (the `<id>` in `app.playtomic.io/tenant/<id>`) to `search.include_tenant_ids`.
 
 ## How it is built
 

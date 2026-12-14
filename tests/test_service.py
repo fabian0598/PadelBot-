@@ -42,7 +42,7 @@ def test_hot_candidates_only_new_slots_in_windows(pot, client, store):
 
 
 def _poll(pot, store, courts_free):
-    options = pot.options(NOW, NOW + timedelta(days=1))
+    options = pot.options(NOW, NOW + timedelta(days=1), now=NOW)
     opt = options[0]
     opt = type(opt)(opt.tenant_id, opt.club_name, opt.start, opt.duration, courts_free, opt.price)
     store.save_poll("p1", 1, "weekly", [opt], NOW)

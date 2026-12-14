@@ -25,7 +25,7 @@ class Club:
 
     @property
     def booking_url(self) -> str:
-        return f"https://playtomic.com/tenant/{self.tenant_id}"
+        return f"https://app.playtomic.io/tenant/{self.tenant_id}"
 
 
 @dataclass(frozen=True)

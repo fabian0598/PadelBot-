@@ -8,7 +8,7 @@ search:
   latitude: 52.5200
   longitude: 13.4050
   radius_m: 30000
-  # Extra Playtomic club ids to always include (public ids from playtomic.com/tenant/<id>).
+  # Extra Playtomic club ids (tenant ids) to always include, as in app.playtomic.io/tenant/<id>.
   include_tenant_ids: []
   # Skip clubs whose name contains any of these words (case-insensitive).
   exclude_name_contains: []
