@@ -118,6 +118,15 @@ class Store:
                 [(c.resource_id, club.tenant_id, c.name, int(c.indoor), int(c.double)) for c in club.courts],
             )
 
+    def delete_clubs_except(self, keep: set[str]) -> list[str]:
+        """Forget clubs that are no longer wanted. Heatmap history (heat, events) is kept."""
+        gone = [r["tenant_id"] for r in self.db.execute("SELECT tenant_id FROM clubs")
+                if r["tenant_id"] not in keep]
+        with self.db:
+            for table in ("clubs", "courts", "current_free", "scanned_dates"):
+                self.db.executemany(f"DELETE FROM {table} WHERE tenant_id=?", [(t,) for t in gone])
+        return gone
+
     def clubs(self) -> list[Club]:
         clubs = []
         for row in self.db.execute("SELECT * FROM clubs ORDER BY name"):
@@ -132,8 +141,8 @@ class Store:
         return {r["tenant_id"]: r["name"] for r in self.db.execute("SELECT tenant_id, name FROM clubs")}
 
     # ---- scans -------------------------------------------------------------
-    def record_scan(self, tenant_id: str, play_date: date, slots: list[Slot], now: datetime
-                    ) -> tuple[list[Slot], list[Slot]]:
+    def record_scan(self, tenant_id: str, play_date: date, slots: list[Slot], now: datetime,
+                    heat: bool = True) -> tuple[list[Slot], list[Slot]]:
         """Store the free slots seen for one club and day.
 
         Returns (opened, taken) compared with the previous scan of the same club and day.
@@ -175,7 +184,8 @@ class Store:
                 "DO UPDATE SET last_scan=excluded.last_scan",
                 (tenant_id, day, iso(now)),
             )
-            self._add_heat(tenant_id, play_date, slots, now)
+            if heat:  # extra checks (rechecks before booking) would skew the heatmap
+                self._add_heat(tenant_id, play_date, slots, now)
         return sorted(opened, key=lambda s: s.start), sorted(taken, key=lambda s: s.start)
 
     def _add_heat(self, tenant_id: str, play_date: date, slots: list[Slot], now: datetime) -> None:
@@ -199,16 +209,28 @@ class Store:
             rows,
         )
 
-    def free_slots(self, start: datetime, end: datetime, tenant_id: str | None = None) -> list[Slot]:
-        sql = "SELECT * FROM current_free WHERE start_utc >= ? AND start_utc < ?"
+    def free_slots(self, start: datetime, end: datetime, tenant_id: str | None = None,
+                   fresh_since: datetime | None = None) -> list[Slot]:
+        """Free slots seen in the last scan. With fresh_since, only club days scanned since then."""
+        sql = ("SELECT f.* FROM current_free f JOIN scanned_dates d "
+               "ON d.tenant_id = f.tenant_id AND d.play_date = f.play_date "
+               "WHERE f.start_utc >= ? AND f.start_utc < ?")
         args: list = [iso(start), iso(end)]
         if tenant_id:
-            sql += " AND tenant_id = ?"
+            sql += " AND f.tenant_id = ?"
             args.append(tenant_id)
+        if fresh_since:
+            sql += " AND d.last_scan >= ?"
+            args.append(iso(fresh_since))
         return [
             Slot(r["tenant_id"], r["resource_id"], from_iso(r["start_utc"]), r["duration"], r["price"] or "")
-            for r in self.db.execute(sql + " ORDER BY start_utc", args)
+            for r in self.db.execute(sql + " ORDER BY f.start_utc", args)
         ]
+
+    def club_last_scans(self) -> dict[str, datetime]:
+        """Latest successful scan per club."""
+        return {r["tenant_id"]: from_iso(r["m"]) for r in self.db.execute(
+            "SELECT tenant_id, MAX(last_scan) AS m FROM scanned_dates GROUP BY tenant_id")}
 
     def last_scan(self) -> datetime | None:
         row = self.db.execute("SELECT MAX(last_scan) AS m FROM scanned_dates").fetchone()
@@ -269,6 +291,16 @@ class Store:
     def poll(self, poll_id: str) -> sqlite3.Row | None:
         return self.db.execute("SELECT * FROM polls WHERE poll_id=?", (poll_id,)).fetchone()
 
+    def open_polls(self) -> list[sqlite3.Row]:
+        """Open polls with the start of their last option."""
+        return list(self.db.execute(
+            "SELECT p.*, MAX(o.start_utc) AS last_start FROM polls p JOIN poll_options o ON o.poll_id = p.poll_id "
+            "WHERE p.closed = 0 GROUP BY p.poll_id"))
+
+    def close_poll(self, poll_id: str) -> None:
+        with self.db:
+            self.db.execute("UPDATE polls SET closed=1 WHERE poll_id=?", (poll_id,))
+
     def poll_option(self, poll_id: str, idx: int) -> SlotOption | None:
         r = self.db.execute("SELECT * FROM poll_options WHERE poll_id=? AND idx=?", (poll_id, idx)).fetchone()
         if not r:
@@ -307,6 +339,13 @@ class Store:
 
     def offers_for_option(self, poll_id: str, idx: int) -> list[sqlite3.Row]:
         return list(self.db.execute("SELECT * FROM offers WHERE poll_id=? AND idx=? ORDER BY id", (poll_id, idx)))
+
+    def pending_offers_for_slot(self, tenant_id: str, start: datetime, duration: int,
+                                exclude_id: int | None = None) -> int:
+        """Offers for this club, start and duration that are waiting for someone to book (any poll)."""
+        return self.db.execute(
+            "SELECT COUNT(*) AS n FROM offers WHERE status='pending' AND tenant_id=? AND start_utc=? AND duration=?"
+            " AND id IS NOT ?", (tenant_id, iso(start), duration, exclude_id)).fetchone()["n"]
 
     def offer(self, offer_id: int) -> sqlite3.Row | None:
         return self.db.execute("SELECT * FROM offers WHERE id=?", (offer_id,)).fetchone()

@@ -24,7 +24,15 @@ def load_dotenv(path: str = ".env") -> None:
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, value = line.split("=", 1)
-        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+        os.environ.setdefault(key.strip(), _env_value(value))
+
+
+def _env_value(raw: str) -> str:
+    """Value of a .env line: quoted ("a b" or 'a b') or bare, with an optional # comment after it."""
+    raw = raw.strip()
+    if raw[:1] in ('"', "'") and raw.find(raw[0], 1) > 0:
+        return raw[1:raw.find(raw[0], 1)]
+    return raw.split(" #", 1)[0].split("\t#", 1)[0].strip()
 
 
 def main() -> None:
