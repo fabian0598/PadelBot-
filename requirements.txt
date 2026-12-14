@@ -1,0 +1,5 @@
+python-telegram-bot[job-queue]==22.8
+httpx>=0.27,<1
+PyYAML>=6.0
+matplotlib>=3.9
+tzdata  # time zones on Windows and minimal systems

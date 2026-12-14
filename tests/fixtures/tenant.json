@@ -1,0 +1,16 @@
+{
+  "tenant_id": "11111111-aaaa-4bbb-8ccc-000000000001",
+  "tenant_name": "Example Padel Hall",
+  "address": {"street": "Examplestr. 1", "postal_code": "10000", "city": "Berlin"},
+  "resources": [
+    {"resource_id": "r-in-1", "name": "Padel 1", "sport_id": "PADEL",
+     "properties": {"resource_type": "indoor", "resource_size": "double"}},
+    {"resource_id": "r-in-2", "name": "Padel 2", "sport_id": "PADEL",
+     "properties": {"resource_type": "indoor", "resource_size": "double"}},
+    {"resource_id": "r-single", "name": "Single 1", "sport_id": "PADEL",
+     "properties": {"resource_type": "indoor", "resource_size": "single"}},
+    {"resource_id": "r-out", "name": "Outdoor 1", "sport_id": "PADEL",
+     "properties": {"resource_type": "outdoor", "resource_size": "double"}},
+    {"resource_id": "r-tennis", "name": "Tennis", "sport_id": "TENNIS", "properties": {}}
+  ]
+}

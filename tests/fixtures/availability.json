@@ -1,0 +1,15 @@
+[
+  {"resource_id": "r-in-1", "start_date": "2026-12-15",
+   "slots": [
+     {"start_time": "17:00:00", "duration": 90, "price": "54 EUR"},
+     {"start_time": "17:00:00", "duration": 60, "price": "36 EUR"},
+     {"start_time": "21:30:00", "duration": 60, "price": "36 EUR"}
+   ]},
+  {"resource_id": "r-in-2", "start_date": "2026-12-15",
+   "slots": [
+     {"start_time": "17:00:00", "duration": 90, "price": "54 EUR"},
+     {"start_time": "09:00:00", "duration": 60, "price": "24 EUR"}
+   ]},
+  {"resource_id": "r-out", "start_date": "2026-12-15",
+   "slots": [{"start_time": "17:00:00", "duration": 90, "price": "40 EUR"}]}
+]

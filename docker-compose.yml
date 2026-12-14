@@ -1,0 +1,8 @@
+services:
+  padelpot:
+    build: .
+    restart: unless-stopped
+    user: "${PADELPOT_UID:-1000}:${PADELPOT_GID:-1000}"  # must be able to write ./data
+    env_file: .env          # gitignored, holds the bot token and chat id
+    volumes:
+      - ./data:/app/data    # gitignored, holds the database
