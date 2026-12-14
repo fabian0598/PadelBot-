@@ -38,12 +38,12 @@ from .planner import (
     poll_label,
     weekly_summary_text,
 )
-from .service import NewOffer, PadelPot
+from .service import NewOffer, PadelService
 from .store import from_iso, iso
 
 log = logging.getLogger(__name__)
 
-HELP = """🎾 <b>PadelPot</b> finds free padel courts and organises the group.
+HELP = """🎾 <b>PadelBot</b> finds free padel courts and organises the group.
 
 /slots [today|tomorrow|mon..sun] – free courts in your usual times
 /slots all [day] – all free courts, any time
@@ -66,7 +66,7 @@ def mention(user_id: int, name: str) -> str:
 
 
 class PadelBot(FeaturesMixin):
-    def __init__(self, settings: Settings, pot: PadelPot):
+    def __init__(self, settings: Settings, pot: PadelService):
         self.s = settings
         self.pot = pot
         self.store = pot.store
@@ -494,7 +494,7 @@ class PadelBot(FeaturesMixin):
         return app
 
 
-def run(settings: Settings, pot: PadelPot) -> None:
+def run(settings: Settings, pot: PadelService) -> None:
     if not settings.bot_token:
         raise SystemExit("TELEGRAM_BOT_TOKEN is not set. Copy .env.example to .env and fill it in.")
     if settings.chat_id is None:

@@ -8,15 +8,15 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 from conftest import BERLIN
-from padelpot import bot as botmod
-from padelpot.bot import PadelBot
-from padelpot.calendar import game_ics
-from padelpot.config import apply_override, parse_days, parse_ranges
-from padelpot.models import Slot, SlotOption
-from padelpot.releases import due_heads_ups, release_pattern
-from padelpot.service import PadelPot
-from padelpot.store import Store, iso
-from padelpot.weather import parse_forecast, rain_chance
+from padelbot import bot as botmod
+from padelbot.bot import PadelBot
+from padelbot.calendar import game_ics
+from padelbot.config import apply_override, parse_days, parse_ranges
+from padelbot.models import Slot, SlotOption
+from padelbot.releases import due_heads_ups, release_pattern
+from padelbot.service import PadelService
+from padelbot.store import Store, iso
+from padelbot.weather import parse_forecast, rain_chance
 
 UTC = timezone.utc
 NOW = datetime(2026, 12, 15, 8, 0, tzinfo=UTC)  # Tue 09:00 Berlin; the fixture's 18:00 slot is 9 h away
@@ -140,7 +140,7 @@ def test_pending_booker_dropping_hands_over(pot, settings, store, monkeypatch):
 # ---- 7. calendar invite ----------------------------------------------------------
 def test_ics_has_event_fields():
     start = datetime(2026, 12, 18, 17, 0, tzinfo=UTC)
-    data = game_ics("x@padelpot", start, 90, "Club, Mitte", "Examplestr. 1", ["Ana", "Ben"],
+    data = game_ics("x@padelbot", start, 90, "Club, Mitte", "Examplestr. 1", ["Ana", "Ben"],
                     "https://app.playtomic.io/tenant/abc", NOW).decode()
     assert "DTSTART:20261218T170000Z" in data and "DTEND:20261218T183000Z" in data
     assert "SUMMARY:Padel at Club\\, Mitte" in data and data.endswith("END:VCALENDAR\r\n")
@@ -227,7 +227,7 @@ class HorizonClient:
 def test_probe_finds_horizon_then_spots_release(settings, client):
     store = Store(":memory:", BERLIN)
     hc = HorizonClient(client.club, date(2026, 12, 28))
-    pot = PadelPot(settings, store, hc)
+    pot = PadelService(settings, store, hc)
     pot.refresh_clubs(NOW)
     assert pot.probe_releases(NOW) == []
     assert store.horizon(client.club.tenant_id)["horizon_date"] == "2026-12-28"

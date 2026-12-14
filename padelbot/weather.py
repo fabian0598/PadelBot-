@@ -40,7 +40,7 @@ class WeatherClient:
                  max_age_s: int = 3600):
         self.latitude = latitude
         self.longitude = longitude
-        self.http = http or httpx.Client(timeout=20, headers={"User-Agent": "PadelPot/0.1"})
+        self.http = http or httpx.Client(timeout=20, headers={"User-Agent": "PadelBot/0.1"})
         self.max_age_s = max_age_s
         self._forecast: dict[datetime, int] = {}
         self._fetched = 0.0

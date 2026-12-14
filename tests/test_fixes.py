@@ -6,10 +6,10 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
-from padelpot import bot as botmod
-from padelpot.__main__ import _env_value
-from padelpot.bot import PadelBot
-from padelpot.models import Club
+from padelbot import bot as botmod
+from padelbot.__main__ import _env_value
+from padelbot.bot import PadelBot
+from padelbot.models import Club
 
 UTC = timezone.utc
 NOW = datetime(2026, 12, 15, 8, 0, tzinfo=UTC)  # Tue 09:00 Berlin
@@ -45,7 +45,7 @@ def test_options_skip_stale_data(pot):
 def test_options_drop_courts_not_allowed_this_month(pot, store, client):
     pot.scan(NOW, 1)
     # Pretend the outdoor court was stored (e.g. scanned in summer): it must not show up in December.
-    from padelpot.models import Slot
+    from padelbot.models import Slot
     slot = Slot(client.club.tenant_id, "r-out", NOW + timedelta(hours=9), 90, "40 EUR")
     store.db.execute("INSERT INTO current_free VALUES (?,?,?,?,?,?)",
                      (slot.tenant_id, "2026-12-15", slot.resource_id, "2026-12-15T17:00:00Z", 90, "40 EUR"))
@@ -145,3 +145,26 @@ def test_env_values():
     assert _env_value('"a # b"  # note') == "a # b"
     assert _env_value("'x'") == "x"
     assert _env_value("123:abc") == "123:abc"
+
+
+def test_legacy_env_names_still_work(tmp_path):
+    from padelbot.config import load_settings
+    s = load_settings(tmp_path / "none.yaml", env={"PADELPOT_DB": str(tmp_path / "x.sqlite")})
+    assert s.db_path == tmp_path / "x.sqlite"
+    s = load_settings(tmp_path / "none.yaml", env={"PADELPOT_DB": "old", "PADELBOT_DB": "new"})
+    assert str(s.db_path) == "new"
+    assert str(load_settings(tmp_path / "none.yaml", env={}).db_path) == "data/padelbot.sqlite"
+
+
+def test_legacy_db_is_renamed_once(tmp_path):
+    from padelbot.config import migrate_legacy_db
+    (tmp_path / "padelpot.sqlite").write_text("db")
+    (tmp_path / "padelpot.sqlite-wal").write_text("wal")
+    new = tmp_path / "padelbot.sqlite"
+    assert migrate_legacy_db(new)
+    assert new.read_text() == "db" and (tmp_path / "padelbot.sqlite-wal").read_text() == "wal"
+    assert not (tmp_path / "padelpot.sqlite").exists()
+    (tmp_path / "padelpot.sqlite").write_text("other")
+    assert not migrate_legacy_db(new)          # never overwrites an existing new database
+    assert new.read_text() == "db"
+    assert not migrate_legacy_db(tmp_path / "custom.sqlite")  # custom paths are left alone

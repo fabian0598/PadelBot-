@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="900" viewBox="0 0 560 900" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <rect width="560" height="900" rx="28" fill="#0E1621"/>
+  <!-- header -->
+  <rect width="560" height="72" rx="28" fill="#17212B"/>
+  <rect y="44" width="560" height="28" fill="#17212B"/>
+  <circle cx="44" cy="36" r="20" fill="#D7F205"/>
+  <text x="44" y="43" text-anchor="middle" font-size="18" font-weight="800" fill="#0B1F3A">P</text>
+  <text x="76" y="32" font-size="17" font-weight="700" fill="#FFFFFF">Padel crew</text>
+  <text x="76" y="52" font-size="13" fill="#7F97B5">5 members, PadelBot</text>
+
+  <!-- 1 weekly summary -->
+  <rect x="20" y="92" width="440" height="176" rx="14" fill="#182533"/>
+  <text x="36" y="116" font-size="13" font-weight="700" fill="#2AABEE">PadelBot</text>
+  <g font-size="14" fill="#E6EDF5">
+    <text x="36" y="140">🎾 Free courts this week (in your usual times)</text>
+    <text x="36" y="168">Mon 15.12: 21:00 (Club Nord)</text>
+    <text x="36" y="188">Tue 16.12: nothing free</text>
+    <text x="36" y="208">Thu 18.12: 19:30 (Club Nord, Halle Ost)</text>
+    <text x="36" y="228">Sat 20.12: 09:00 (Halle Ost); 18:00 (Club Süd)</text>
+    <text x="36" y="248" fill="#7F97B5">…</text>
+  </g>
+  <text x="444" y="258" text-anchor="end" font-size="11" fill="#7F97B5">08:00</text>
+
+  <!-- 2 poll -->
+  <rect x="20" y="280" width="440" height="200" rx="14" fill="#182533"/>
+  <text x="36" y="304" font-size="14" font-weight="700" fill="#FFFFFF">Who can play? Vote for every slot that</text>
+  <text x="36" y="322" font-size="14" font-weight="700" fill="#FFFFFF">works. 4 votes = we book.</text>
+  <text x="36" y="342" font-size="12" fill="#7F97B5">Poll · multiple answers</text>
+  <g font-size="13" fill="#E6EDF5">
+    <text x="36" y="370">Mon 15.12 21:00-22:30 · Club Nord · 9 €/person</text>
+    <rect x="36" y="378" width="400" height="5" rx="2.5" fill="#24364A"/>
+    <rect x="36" y="378" width="200" height="5" rx="2.5" fill="#2AABEE"/>
+    <text x="440" y="370" text-anchor="end" fill="#7F97B5">2</text>
+    <text x="36" y="406">Thu 18.12 19:30-21:00 · Club Nord · 11 €/person</text>
+    <rect x="36" y="414" width="400" height="5" rx="2.5" fill="#24364A"/>
+    <rect x="36" y="414" width="400" height="5" rx="2.5" fill="#D7F205"/>
+    <text x="440" y="406" text-anchor="end" fill="#D7F205" font-weight="700">4</text>
+    <text x="36" y="442">Sat 20.12 09:00-10:30 · Halle Ost · 8 €/person</text>
+    <rect x="36" y="450" width="400" height="5" rx="2.5" fill="#24364A"/>
+    <rect x="36" y="450" width="300" height="5" rx="2.5" fill="#2AABEE"/>
+    <text x="440" y="442" text-anchor="end" fill="#7F97B5">3</text>
+  </g>
+  <text x="444" y="472" text-anchor="end" font-size="11" fill="#7F97B5">08:00</text>
+
+  <!-- 3 offer -->
+  <rect x="20" y="492" width="440" height="148" rx="14" fill="#182533" stroke="#D7F205" stroke-opacity="0.6"/>
+  <g font-size="14" fill="#E6EDF5">
+    <text x="36" y="518">🎾 <tspan font-weight="700">We have 4!</tspan> Thu 18.12 19:30-21:00 · Club Nord</text>
+    <text x="36" y="540">Players: <tspan fill="#2AABEE">Alex</tspan>, <tspan fill="#2AABEE">Bea</tspan>, <tspan fill="#2AABEE">Chris</tspan>, <tspan fill="#2AABEE">Dani</tspan></text>
+    <text x="36" y="572"><tspan fill="#2AABEE">Chris</tspan>, please book now: <tspan fill="#2AABEE" text-decoration="underline">open in Playtomic</tspan></text>
+    <text x="36" y="592">(split the payment in the app), then tap ✅.</text>
+  </g>
+  <text x="444" y="630" text-anchor="end" font-size="11" fill="#7F97B5">09:41</text>
+  <g font-size="13" font-weight="600" fill="#FFFFFF" text-anchor="middle">
+    <rect x="20" y="646" width="144" height="36" rx="10" fill="#22364C"/><text x="92" y="669">✅ Booked</text>
+    <rect x="168" y="646" width="144" height="36" rx="10" fill="#22364C"/><text x="240" y="669">❌ Gone</text>
+    <rect x="316" y="646" width="144" height="36" rx="10" fill="#22364C"/><text x="388" y="669">🔁 Other booker</text>
+  </g>
+
+  <!-- 4 hot alert -->
+  <rect x="20" y="700" width="440" height="132" rx="14" fill="#182533"/>
+  <text x="36" y="726" font-size="14" font-weight="700" fill="#FFFFFF">🔥 Court just opened: Sun 21.12 11:00-12:30</text>
+  <text x="36" y="746" font-size="14" font-weight="700" fill="#FFFFFF">· Halle Ost · 10 €/person</text>
+  <g font-size="13" fill="#E6EDF5">
+    <text x="36" y="776">I'm in 🎾</text>
+    <rect x="36" y="784" width="400" height="5" rx="2.5" fill="#24364A"/>
+    <rect x="36" y="784" width="300" height="5" rx="2.5" fill="#2AABEE"/>
+    <text x="440" y="776" text-anchor="end" fill="#7F97B5">3</text>
+    <text x="36" y="810">Can't</text>
+    <rect x="36" y="818" width="400" height="5" rx="2.5" fill="#24364A"/>
+    <rect x="36" y="818" width="100" height="5" rx="2.5" fill="#2AABEE"/>
+    <text x="440" y="810" text-anchor="end" fill="#7F97B5">1</text>
+  </g>
+
+  <!-- input bar -->
+  <rect x="20" y="846" width="520" height="40" rx="20" fill="#17212B"/>
+  <text x="44" y="871" font-size="14" fill="#7F97B5">/slots tomorrow</text>
+  <circle cx="516" cy="866" r="14" fill="#2AABEE"/>
+  <path d="M510 866 l12 0 m-5 -5 l5 5 l-5 5" stroke="#FFFFFF" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,4 +1,4 @@
-# PadelPot settings. This file is public: put nothing private here.
+# PadelBot settings. This file is public: put nothing private here.
 # Secrets (bot token, group chat id) go in environment variables, see .env.example.
 
 timezone: Europe/Berlin
@@ -62,7 +62,7 @@ quiet_hours: "23:00-08:00"
 
 reminder_hours_before: 3
 
-# Playtomic returns slot times in this zone. Check once against the app (python -m padelpot slots).
+# Playtomic returns slot times in this zone. Check once against the app (python -m padelbot slots).
 playtomic_slot_timezone: UTC
 
 # Booking deadline: the named booker gets a reminder, then the job moves to the next player.

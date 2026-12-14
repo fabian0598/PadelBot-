@@ -9,6 +9,7 @@ data/
 logs/
 *.log
 heatmap*.png
+!docs/img/heatmap-example.png
 
 # Python
 __pycache__/

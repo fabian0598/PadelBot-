@@ -247,7 +247,7 @@ class FeaturesMixin:
         club = self._club(o["tenant_id"])
         start = from_iso(o["start_utc"])
         data = game_ics(
-            uid=f"padelpot-{o['id']}@padelpot", start=start, duration_min=o["duration"], club=o["club_name"],
+            uid=f"padelbot-{o['id']}@padelbot", start=start, duration_min=o["duration"], club=o["club_name"],
             address=club.address if club else "", link=club.booking_url if club else "",
             players=[self.store.player_name(p) for p in _ids(o, "players")], now=_now())
         name = f"padel-{start.astimezone(self.s.tz):%Y-%m-%d-%H%M}.ics"
@@ -596,17 +596,17 @@ class FeaturesMixin:
             return f"No successful Playtomic check since {since:%d.%m %H:%M}. Last error: {h.last_error or '-'}"
         if now - (h.last_slots or h.started) >= timedelta(hours=self.s.health_no_slots_alert_hours):
             return (f"Playtomic answers but returned no free slots at all for {self.s.health_no_slots_alert_hours} "
-                    f"hours. Their data format may have changed (see padelpot/playtomic.py).")
+                    f"hours. Their data format may have changed (see padelbot/playtomic.py).")
         return ""
 
     async def check_health(self, bot, now: datetime) -> None:
         problem = self.health_problem(now)
         if problem and not self._health_alerted:
             self._health_alerted = True
-            await self._dm_admin(bot, "⚠️ PadelPot: " + problem)
+            await self._dm_admin(bot, "⚠️ PadelBot: " + problem)
         elif not problem and self._health_alerted:
             self._health_alerted = False
-            await self._dm_admin(bot, "✅ PadelPot: scans work again.")
+            await self._dm_admin(bot, "✅ PadelBot: scans work again.")
 
     async def on_error_admin(self, update: object, context: ContextTypes.DEFAULT_TYPE):
         """Tell the admin about errors, at most every 30 minutes, without any user data."""
@@ -614,7 +614,7 @@ class FeaturesMixin:
             return
         self._last_error_dm = _time.monotonic()
         err = context.error
-        await self._dm_admin(context.bot, f"⚠️ PadelPot error: {type(err).__name__}: {str(err)[:200]}")
+        await self._dm_admin(context.bot, f"⚠️ PadelBot error: {type(err).__name__}: {str(err)[:200]}")
 
     async def cmd_health(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not await self._admin_only(update, context):

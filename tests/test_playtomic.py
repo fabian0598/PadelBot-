@@ -1,7 +1,7 @@
 from zoneinfo import ZoneInfo
 
 from conftest import BERLIN, load
-from padelpot.playtomic import parse_availability, parse_club, price_value
+from padelbot.playtomic import parse_availability, parse_club, price_value
 
 
 def test_parse_club_keeps_padel_courts_only():
