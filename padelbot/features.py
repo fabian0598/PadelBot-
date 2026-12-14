@@ -72,7 +72,7 @@ class FeaturesMixin:
     def init_features(self) -> None:
         self._base_settings = copy.deepcopy(self.s)
         self._health_alerted = False
-        self._last_error_dm = 0.0
+        self._last_error_dm = float("-inf")  # monotonic() counts from boot, so 0.0 could be "recent"
         for key, value in self.store.overrides().items():
             apply_override(self.s, key, value)
 
@@ -127,20 +127,24 @@ class FeaturesMixin:
     # ---- 1. booking deadline and handover -----------------------------------
     async def check_booking_deadlines(self, bot, now: datetime) -> None:
         s = self.s
-        for o in self.store.pending_offers():
+        for row in self.store.pending_offers():
+            # Re-read each offer: earlier steps await Telegram, and buttons keep working meanwhile.
+            o = self.store.offer(row["id"])
+            if o is None or o["status"] != "pending":
+                continue
             start = from_iso(o["start_utc"])
             if start - now <= timedelta(minutes=s.booking_stop_before_start_min):
-                self.store.update_offer(o["id"], status="expired")
-                await self._refresh_offer(bot, o["id"])
+                if self.store.update_pending_offer(o["id"], status="expired"):
+                    await self._refresh_offer(bot, o["id"])
                 continue
             if o["open_to_all"] or self._quiet(now):
                 continue
             assigned = from_iso(o["assigned_at"] or o["created_at"])
             if o["nudged_at"] is None:
                 if now - assigned >= timedelta(minutes=s.booking_nudge_after_min):
-                    await self._send(bot, f"⏰ {self._name(o['booker_id'])}, please book {self._when(o)} now, "
-                                          f"or tap 🔁 if you can't.", reply_to=o["message_id"])
-                    self.store.update_offer(o["id"], nudged_at=iso(now))
+                    if self.store.update_pending_offer(o["id"], nudged_at=iso(now)):
+                        await self._send(bot, f"⏰ {self._name(o['booker_id'])}, please book {self._when(o)} now, "
+                                              f"or tap 🔁 if you can't.", reply_to=o["message_id"])
                 continue
             wait = timedelta(minutes=max(s.booking_handover_after_min - s.booking_nudge_after_min, 0))
             if now - from_iso(o["nudged_at"]) < wait:
@@ -150,13 +154,14 @@ class FeaturesMixin:
             old = o["booker_id"]
             if candidates:
                 new = choose_booker(candidates, self.store.players())
-                self.store.update_offer(o["id"], booker_id=new, assigned_at=iso(now), nudged_at=None,
-                                        tried=json.dumps(tried + [new]))
+                if not self.store.update_pending_offer(o["id"], booker_id=new, assigned_at=iso(now), nudged_at=None,
+                                                       tried=json.dumps(tried + [new])):
+                    continue
                 await self._refresh_offer(bot, o["id"])
                 await self._send(bot, f"🔁 {self._name(old)} hasn't confirmed, so {self._name(new)} books "
                                       f"{self._when(o)} now.", reply_to=o["message_id"])
-            else:
-                self.store.update_offer(o["id"], open_to_all=1)
+            elif self.store.update_pending_offer(o["id"], open_to_all=1):
+                await self._refresh_offer(bot, o["id"])
                 await self._send(bot, f"⚠️ {self._when(o)} is still not booked. Whoever of you can: "
                                       f"book it and tap ✅.", reply_to=o["message_id"])
 
@@ -437,10 +442,12 @@ class FeaturesMixin:
             return
         await asyncio.to_thread(self.pot.weather.forecast)  # fetch once, off the event loop
         for o in todo:
-            self.store.update_offer(o["id"], rain_checked=1)
             option = self._offer_option(o)
             chance = self.pot.rain(option, now, fetch=False)
-            if chance is None or chance < s.rain_probability_pct:
+            if chance is None:
+                continue  # no forecast for it (yet, or Open-Meteo is down): try again next time
+            self.store.update_offer(o["id"], rain_checked=1)
+            if chance < s.rain_probability_pct:
                 continue
             start = option.start
             indoor = [x for x in self.pot.options(start - timedelta(minutes=30), start + timedelta(minutes=31),

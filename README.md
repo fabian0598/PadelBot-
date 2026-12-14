@@ -74,7 +74,8 @@ choosing who books) and leaves the one tap that costs money to a person. With 8 
 
 - **Booking deadline:** the named booker gets a reminder after 30 minutes. After 60 minutes
   the job moves to the next player; when everyone had a turn, anyone of the 4 can book. Offers
-  that nobody confirmed run out an hour before the game.
+  that nobody confirmed run out an hour before the game; if someone did book after all, they
+  tap *✅ I booked it* on the expired offer.
 - **Drop-outs:** every game has a 🙋 *Can't make it* button. The bot frees the spot, names the
   others who voted for that slot and posts an *I'm in* button; the first to tap gets the spot.
 - **Calendar invite:** when a game is booked, the bot posts an `.ics` file to add to any calendar.

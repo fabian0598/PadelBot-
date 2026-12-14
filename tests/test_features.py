@@ -100,7 +100,8 @@ def test_offer_expires_shortly_before_start(pot, settings, store, monkeypatch):
     offer_id = make_offer(pot, store)
     asyncio.run(b.check_booking_deadlines(fake_bot(), NOW + timedelta(hours=8, minutes=30)))
     assert store.offer(offer_id)["status"] == "expired"
-    assert b.offer_buttons(offer_id) is None
+    # Only "I booked it" is left, for whoever booked after the deadline.
+    assert [b.callback_data for b in b.offer_buttons(offer_id).inline_keyboard[0]] == [f"booked:{offer_id}"]
 
 
 # ---- 2. drop-out and waitlist ----------------------------------------------------

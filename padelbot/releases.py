@@ -41,10 +41,12 @@ def lead_minutes(row, tz: ZoneInfo) -> int:
     """Minutes between the estimated release time and local midnight at the start of the released day."""
     observed = from_iso(row["observed_at"])
     prev = from_iso(row["prev_check"])
-    estimate = prev + (observed - prev) / 2
+    estimate = (prev + (observed - prev) / 2).astimezone(tz)
     day = date.fromisoformat(row["play_date"])
-    midnight = datetime(day.year, day.month, day.day, tzinfo=tz)
-    return int((midnight - estimate).total_seconds() // 60)
+    midnight = datetime(day.year, day.month, day.day)
+    # Wall-clock minutes (naive local times), like release_at, so a clock change in between doesn't
+    # shift the learnt time by an hour.
+    return int((midnight - estimate.replace(tzinfo=None)).total_seconds() // 60)
 
 
 def release_pattern(rows, tz: ZoneInfo, min_observations: int) -> ReleasePattern | None:
